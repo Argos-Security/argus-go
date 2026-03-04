@@ -4,10 +4,11 @@ A production-grade Go SDK for Jidar security services.
 
 ## Features
 
-- **Production Ready**: Circuit breaker, retry with exponential backoff
-- **Framework Middleware**: Gin, Echo, Chi
-- **Offline Resilience**: Local event queue
-- **Full Type Safety**: Complete Go types
+- **Security at AI Speed**: High-performance threat prevention for Go backends.
+- **Zero Latency**: Native concurrency-optimized async ingestion.
+- **Hybrid Security Model**: Switch between non-blocking visibility and sync enforcement.
+- **Production Grade**: Battle-tested circuit breaker and exponential backoff.
+- **Framework Native**: First-class middleware for Gin, Echo, Chi, and Fiber.
 
 ## Installation
 
@@ -199,26 +200,16 @@ func main() {
 }
 ```
 
-## Configuration
-
-```go
-client, _ := jidar.NewClient(
-	"jidar_env_...",
-	jidar.WithBaseURL("http://localhost:7656"),
-	jidar.WithTimeout(30*time.Second),
-	jidar.WithMaxRetries(3),
-	jidar.WithRetryStrategy(jidar.RetryStrategyExponential),
-)
-
-// Or use options
-client, _ := jidar.NewClient("api_key",
-	jidar.WithBaseURL("http://localhost:7656"),
-	jidar.WithTimeout(30*time.Second),
-	jidar.WithMaxRetries(3),
-	jidar.WithRetryStrategy(jidar.RetryStrategyLinear),
-	jidar.WithHTTPClient(&http.Client{Timeout: 30 * time.Second}),
-)
-```
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `WithBaseURL(url)` | string | `http://localhost:7656` | Jidar API base URL |
+| `WithTimeout(d)` | `time.Duration` | `30s` | Request timeout |
+| `WithMaxRetries(n)` | int | `3` | Maximum retry attempts |
+| `WithRetryStrategy(s)`| `RetryStrategy`| `Exponential` | `Linear` or `Exponential` |
+| `WithHTTPClient(c)` | `*http.Client`| (default) | Custom HTTP client |
+| `WithQueueSize(n)` | int | `1000` | Event queue size |
+| `WithCircuitBreakerThreshold(n)`| int | `5` | Failures before circuit opens |
+| `WithCircuitBreakerTimeout(d)` | `time.Duration` | `60s` | Circuit reset timeout |
 
 ## Middleware Options
 
