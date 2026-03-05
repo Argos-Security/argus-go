@@ -533,7 +533,7 @@ func (c *Client) HealthCheck() (map[string]interface{}, error) {
 
 // IsBlocked checks if an IP is blocked in Jidar
 func (c *Client) IsBlocked(ip string) (bool, string, error) {
-	respBody, err := c.request("GET", "/api/v1/admin/blocklist/check?ip="+ip, nil)
+	respBody, err := c.request("GET", "/api/v1/admin/blocklist/ip/check?ip="+ip, nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -554,6 +554,83 @@ func (c *Client) IsBlocked(ip string) (bool, string, error) {
 	}
 
 	return blocked, reason, nil
+}
+
+// IsUserBlocked checks if a user_id is blocked in Jidar
+func (c *Client) IsUserBlocked(userID string) (bool, string, error) {
+	respBody, err := c.request("GET", "/api/v1/admin/blocklist/user/check?user_id="+userID, nil)
+	if err != nil {
+		return false, "", err
+	}
+
+	var result map[string]interface{}
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return false, "", fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	blocked, ok := result["blocked"].(bool)
+	if !ok {
+		return false, "", fmt.Errorf("invalid response: missing 'blocked' field")
+	}
+
+	reason := ""
+	if r, ok := result["reason"].(string); ok {
+		reason = r
+	}
+
+	return blocked, reason, nil
+}
+
+// BlockStatus represents the result of an access check
+type BlockStatus struct {
+	IPBlocked   bool
+	IPReason    string
+	UserBlocked bool
+	UserReason  string
+	Blocked     bool // true if either IP or user is blocked
+	BlockReason string
+}
+
+// CheckAccess checks if an IP or user_id is blocked
+// Returns a BlockStatus with details about any blocks
+func (c *Client) CheckAccess(ip, userID string) (*BlockStatus, error) {
+	status := &BlockStatus{
+		Blocked: false,
+	}
+
+	// Check IP if provided
+	if ip != "" {
+		ipBlocked, ipReason, err := c.IsBlocked(ip)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check IP block status: %w", err)
+		}
+		status.IPBlocked = ipBlocked
+		status.IPReason = ipReason
+		if ipBlocked {
+			status.Blocked = true
+			status.BlockReason = ipReason
+		}
+	}
+
+	// Check user_id if provided
+	if userID != "" {
+		userBlocked, userReason, err := c.IsUserBlocked(userID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check user block status: %w", err)
+		}
+		status.UserBlocked = userBlocked
+		status.UserReason = userReason
+		if userBlocked {
+			status.Blocked = true
+			if status.BlockReason == "" {
+				status.BlockReason = userReason
+			} else {
+				status.BlockReason = status.BlockReason + "; " + userReason
+			}
+		}
+	}
+
+	return status, nil
 }
 
 // Close closes the client and releases resources

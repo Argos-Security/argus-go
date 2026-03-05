@@ -38,19 +38,38 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 			return
 		}
 
-		// Check if IP is blocked (fail-fast)
+		// Check if IP or user is blocked (fail-fast)
 		clientIP := getClientIP(c.Request)
+		userID := getUserID(c.Request, config)
 		if client != nil {
-			blocked, reason, err := client.IsBlocked(clientIP)
-			if err == nil && blocked {
-				c.Header("X-Jidar-Verdict", "block")
-				c.Header("X-Jidar-Reason", "ip_blocked:"+reason)
-				c.JSON(403, gin.H{
-					"error":  "blocked",
-					"reason": "IP blocked by Jidar: " + reason,
-				})
-				c.Abort()
-				return
+			if userID != "anonymous" {
+				status, err := client.CheckAccess(clientIP, userID)
+				if err == nil && status.Blocked {
+					c.Header("X-Jidar-Verdict", "block")
+					c.Header("X-Jidar-Reason", "blocked:"+status.BlockReason)
+					reason := status.BlockReason
+					if reason == "" {
+						reason = "Access blocked by Jidar"
+					}
+					c.JSON(403, gin.H{
+						"error":  "blocked",
+						"reason": reason,
+					})
+					c.Abort()
+					return
+				}
+			} else {
+				blocked, reason, err := client.IsBlocked(clientIP)
+				if err == nil && blocked {
+					c.Header("X-Jidar-Verdict", "block")
+					c.Header("X-Jidar-Reason", "ip_blocked:"+reason)
+					c.JSON(403, gin.H{
+						"error":  "blocked",
+						"reason": "IP blocked by Jidar: " + reason,
+					})
+					c.Abort()
+					return
+				}
 			}
 		}
 

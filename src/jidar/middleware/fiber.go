@@ -37,17 +37,34 @@ func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
 			return c.Next()
 		}
 
-		// Check if IP is blocked (fail-fast)
+		// Check if IP or user is blocked (fail-fast)
 		clientIP := getClientIPFromFiber(c)
+		userID := getUserIDFromFiber(c, config)
 		if client != nil {
-			blocked, reason, err := client.IsBlocked(clientIP)
-			if err == nil && blocked {
-				c.Set("X-Jidar-Verdict", "block")
-				c.Set("X-Jidar-Reason", "ip_blocked:"+reason)
-				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-					"error":  "blocked",
-					"reason": "IP blocked by Jidar: " + reason,
-				})
+			if userID != "anonymous" {
+				status, err := client.CheckAccess(clientIP, userID)
+				if err == nil && status.Blocked {
+					c.Set("X-Jidar-Verdict", "block")
+					c.Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
+					reason := status.BlockReason
+					if reason == "" {
+						reason = "Access blocked by Jidar"
+					}
+					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+						"error":  "blocked",
+						"reason": reason,
+					})
+				}
+			} else {
+				blocked, reason, err := client.IsBlocked(clientIP)
+				if err == nil && blocked {
+					c.Set("X-Jidar-Verdict", "block")
+					c.Set("X-Jidar-Reason", "ip_blocked:"+reason)
+					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+						"error":  "blocked",
+						"reason": "IP blocked by Jidar: " + reason,
+					})
+				}
 			}
 		}
 

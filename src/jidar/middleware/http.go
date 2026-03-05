@@ -43,16 +43,35 @@ func HTTP(client *jidar.Client, config *HTTPConfig) func(http.Handler) http.Hand
 
 			clientIP := getClientIPFromRequest(r)
 
-			// Check if IP is blocked (fail-fast)
+			// Check if IP or user is blocked (fail-fast)
 			if client != nil {
-				blocked, reason, err := client.IsBlocked(clientIP)
-				if err == nil && blocked {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("X-Jidar-Verdict", "block")
-					w.Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
-					w.WriteHeader(http.StatusForbidden)
-					w.Write([]byte(`{"error":"blocked","reason":"IP blocked by Jidar: ` + reason + `"}`))
-					return
+				userID := getUserIDFromRequest(r, config)
+				// Skip block check for anonymous users
+				if userID != "anonymous" {
+					status, err := client.CheckAccess(clientIP, userID)
+					if err == nil && status.Blocked {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Jidar-Verdict", "block")
+						w.Header().Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
+						w.WriteHeader(http.StatusForbidden)
+						reason := status.BlockReason
+						if reason == "" {
+							reason = "Access blocked by Jidar"
+						}
+						w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
+						return
+					}
+				} else {
+					// For anonymous users, only check IP
+					blocked, reason, err := client.IsBlocked(clientIP)
+					if err == nil && blocked {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Jidar-Verdict", "block")
+						w.Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
+						w.WriteHeader(http.StatusForbidden)
+						w.Write([]byte(`{"error":"blocked","reason":"IP blocked by Jidar: ` + reason + `"}`))
+						return
+					}
 				}
 			}
 

@@ -38,17 +38,34 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 				return next(c)
 			}
 
-			// Check if IP is blocked (fail-fast)
+			// Check if IP or user is blocked (fail-fast)
 			clientIP := getClientIPEcho(c)
+			userID := getUserIDEcho(c, config)
 			if client != nil {
-				blocked, reason, err := client.IsBlocked(clientIP)
-				if err == nil && blocked {
-					c.Response().Header().Set("X-Jidar-Verdict", "block")
-					c.Response().Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
-					return c.JSON(403, map[string]string{
-						"error":  "blocked",
-						"reason": "IP blocked by Jidar: " + reason,
-					})
+				if userID != "anonymous" {
+					status, err := client.CheckAccess(clientIP, userID)
+					if err == nil && status.Blocked {
+						c.Response().Header().Set("X-Jidar-Verdict", "block")
+						c.Response().Header().Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
+						reason := status.BlockReason
+						if reason == "" {
+							reason = "Access blocked by Jidar"
+						}
+						return c.JSON(403, map[string]string{
+							"error":  "blocked",
+							"reason": reason,
+						})
+					}
+				} else {
+					blocked, reason, err := client.IsBlocked(clientIP)
+					if err == nil && blocked {
+						c.Response().Header().Set("X-Jidar-Verdict", "block")
+						c.Response().Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
+						return c.JSON(403, map[string]string{
+							"error":  "blocked",
+							"reason": "IP blocked by Jidar: " + reason,
+						})
+					}
 				}
 			}
 

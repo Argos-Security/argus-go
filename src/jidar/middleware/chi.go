@@ -42,17 +42,34 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 				return
 			}
 
-			// Check if IP is blocked (fail-fast)
+			// Check if IP or user is blocked (fail-fast)
 			clientIP := getClientIPChi(r)
+			userID := getUserIDChi(r, config)
 			if client != nil {
-				blocked, reason, err := client.IsBlocked(clientIP)
-				if err == nil && blocked {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("X-Jidar-Verdict", "block")
-					w.Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
-					w.WriteHeader(http.StatusForbidden)
-					w.Write([]byte(`{"error":"blocked","reason":"IP blocked by Jidar: ` + reason + `"}`))
-					return
+				if userID != "anonymous" {
+					status, err := client.CheckAccess(clientIP, userID)
+					if err == nil && status.Blocked {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Jidar-Verdict", "block")
+						w.Header().Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
+						w.WriteHeader(http.StatusForbidden)
+						reason := status.BlockReason
+						if reason == "" {
+							reason = "Access blocked by Jidar"
+						}
+						w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
+						return
+					}
+				} else {
+					blocked, reason, err := client.IsBlocked(clientIP)
+					if err == nil && blocked {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("X-Jidar-Verdict", "block")
+						w.Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
+						w.WriteHeader(http.StatusForbidden)
+						w.Write([]byte(`{"error":"blocked","reason":"IP blocked by Jidar: ` + reason + `"}`))
+						return
+					}
 				}
 			}
 
