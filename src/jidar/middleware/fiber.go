@@ -71,8 +71,10 @@ func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
 		payload := map[string]interface{}{
 			"event_type": c.Method(),
 			"path":       c.Path(),
+			"query":      string(c.Request().URI().QueryString()),
 			"user_id":    getUserIDFromFiber(c, config),
 			"ip_address": clientIP,
+			"user_agent": c.Get("User-Agent"),
 			"status":     "success",
 		}
 
@@ -85,36 +87,44 @@ func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
 		}
 
 		if config.Mode == "sync" {
-			// Synchronous: wait for decision
 			event, err := client.Ingest(payload, map[string]string{"source": "middleware-fiber-sync"})
 			if err == nil {
-				decision, err := client.GetDecision(event.ID)
-				if err == nil {
-					c.Locals("jidar_decision", decision)
+				c.Locals("jidar_event", event)
 
-					if decision.Verdict == "block" || decision.Verdict == "Block" {
-						return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-							"error":  "blocked",
-							"reason": decision.Reason,
-						})
+				if event.Signal == "BLOCK" || event.Signal == "block" {
+					reason := "Request blocked by security policy"
+					if event.Decision != nil {
+						reason = event.Decision.Reason
 					}
+					c.Set("X-Jidar-Verdict", "BLOCK")
+					c.Set("X-Jidar-Reason", reason)
+					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+						"error":  "blocked",
+						"reason": reason,
+					})
+				}
+
+				c.Set("X-Jidar-Verdict", event.Signal)
+				if event.Decision != nil {
+					c.Set("X-Jidar-Reason", event.Decision.Reason)
 				}
 			}
 		} else {
-			// Asynchronous: queue and continue
 			client.QueueEvent(payload, map[string]string{"source": "middleware-fiber-async"})
+			c.Set("X-Jidar-Verdict", "allow")
+			c.Set("X-Jidar-Reason", "async_pending")
 		}
 
 		err := c.Next()
 
-		// Add response headers
-		decision, _ := c.Locals("jidar_decision").(*jidar.Decision)
-		if decision != nil {
-			c.Set("X-Jidar-Verdict", decision.Verdict)
-			c.Set("X-Jidar-Reason", decision.Reason)
-		} else if config.Mode == "async" {
-			c.Set("X-Jidar-Verdict", "allow")
-			c.Set("X-Jidar-Reason", "async_pending")
+		// Add response headers from locals
+		if eventVal := c.Locals("jidar_event"); eventVal != nil {
+			if event, ok := eventVal.(*jidar.Event); ok {
+				c.Set("X-Jidar-Verdict", event.Signal)
+				if event.Decision != nil {
+					c.Set("X-Jidar-Reason", event.Decision.Reason)
+				}
+			}
 		}
 
 		return err

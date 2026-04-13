@@ -72,8 +72,10 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 			payload := map[string]interface{}{
 				"event_type": c.Request().Method,
 				"path":       c.Request().URL.Path,
+				"query":      c.Request().URL.RawQuery,
 				"user_id":    getUserIDEcho(c, config),
 				"ip_address": clientIP,
+				"user_agent": c.Request().UserAgent(),
 				"status":     "success",
 			}
 
@@ -87,17 +89,18 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 					return next(c)
 				}
 
-				decision, err := client.GetDecision(event.ID)
-				if err != nil {
-					return next(c)
-				}
+				c.Set("jidar_event", event)
 
-				c.Set("jidar_decision", decision)
-
-				if decision.Verdict == "block" || decision.Verdict == "Block" {
+				if event.Signal == "BLOCK" || event.Signal == "block" {
+					reason := "Request blocked by security policy"
+					if event.Decision != nil {
+						reason = event.Decision.Reason
+					}
+					c.Response().Header().Set("X-Jidar-Verdict", "BLOCK")
+					c.Response().Header().Set("X-Jidar-Reason", reason)
 					return c.JSON(403, map[string]string{
 						"error":  "blocked",
-						"reason": decision.Reason,
+						"reason": reason,
 					})
 				}
 			} else {
@@ -107,9 +110,14 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 			err := next(c)
 
 			// Add response headers
-			if decision, ok := c.Get("jidar_decision").(*jidar.Decision); ok {
-				c.Response().Header().Set("X-Jidar-Verdict", decision.Verdict)
-				c.Response().Header().Set("X-Jidar-Reason", decision.Reason)
+			eventVal := c.Get("jidar_event")
+			if eventVal != nil {
+				if event, ok := eventVal.(*jidar.Event); ok {
+					c.Response().Header().Set("X-Jidar-Verdict", event.Signal)
+					if event.Decision != nil {
+						c.Response().Header().Set("X-Jidar-Reason", event.Decision.Reason)
+					}
+				}
 			} else if config.Mode == "async" {
 				c.Response().Header().Set("X-Jidar-Verdict", "allow")
 				c.Response().Header().Set("X-Jidar-Reason", "async_pending")

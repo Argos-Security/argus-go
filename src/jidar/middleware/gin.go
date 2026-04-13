@@ -73,7 +73,7 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 			}
 		}
 
-		payload := buildPayload(c, config)
+		payload := buildPayload(c.Request, config)
 
 		if config.Mode == "sync" {
 			// Synchronous: wait for decision
@@ -83,19 +83,20 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 				return
 			}
 
-			decision, err := client.GetDecision(event.ID)
-			if err != nil {
-				c.Next()
-				return
-			}
+			// Store event in context (contains Signal/Verdict from ingest response)
+			c.Set("jidar_event", event)
 
-			// Store decision in context
-			c.Set("jidar_decision", decision)
-
-			if decision.Verdict == "block" || decision.Verdict == "Block" {
+			// Block if verdict is BLOCK
+			if event.Signal == "BLOCK" || event.Signal == "block" {
+				reason := "Request blocked by security policy"
+				if event.Decision != nil {
+					reason = event.Decision.Reason
+				}
+				c.Header("X-Jidar-Verdict", "BLOCK")
+				c.Header("X-Jidar-Reason", reason)
 				c.JSON(403, gin.H{
 					"error":  "blocked",
-					"reason": decision.Reason,
+					"reason": reason,
 				})
 				c.Abort()
 				return
@@ -108,15 +109,16 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 		c.Next()
 
 		// Add response headers
-		decision, _ := c.Get("jidar_decision")
-		if d, ok := decision.(*jidar.Decision); ok {
-			c.Header("X-Jidar-Verdict", d.Verdict)
-			c.Header("X-Jidar-Reason", d.Reason)
-		} else {
-			if config.Mode == "async" {
-				c.Header("X-Jidar-Verdict", "allow")
-				c.Header("X-Jidar-Reason", "async_pending")
+		if eventVal, exists := c.Get("jidar_event"); exists {
+			if event, ok := eventVal.(*jidar.Event); ok {
+				c.Header("X-Jidar-Verdict", event.Signal)
+				if event.Decision != nil {
+					c.Header("X-Jidar-Reason", event.Decision.Reason)
+				}
 			}
+		} else if config.Mode == "async" {
+			c.Header("X-Jidar-Verdict", "allow")
+			c.Header("X-Jidar-Reason", "async_pending")
 		}
 	}
 }

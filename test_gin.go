@@ -1,0 +1,81 @@
+//go:build ignore
+
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/gin-gonic/gin"
+	"jidar-go/src/jidar"
+	"jidar-go/src/jidar/middleware"
+)
+
+func main() {
+	apiKey := os.Getenv("JIDAR_API_KEY")
+	if apiKey == "" {
+		log.Fatal("Please set JIDAR_API_KEY environment variable")
+	}
+
+	client, err := jidar.NewClient(
+		apiKey,
+		jidar.WithBaseURL("http://localhost:7656"),
+	)
+	if err != nil {
+		log.Fatalf("Failed to create client: %v", err)
+	}
+	defer client.Close()
+
+	r := gin.Default()
+
+	r.Use(middleware.Gin(client, &middleware.GinMiddlewareConfig{
+		Mode:           "sync",
+		IncludeHeaders: true,
+		ExcludePaths:   []string{"/health"},
+		IdentityHeader: "X-User-ID",
+	}))
+
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(200, gin.H{"status": "ok", "framework": "gin"})
+	})
+
+	r.GET("/", func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"message":    "Gin server with Jidar middleware",
+			"client_ip":  c.ClientIP(),
+			"user_agent": c.Request.UserAgent(),
+		})
+	})
+
+	r.GET("/protected", func(c *gin.Context) {
+		if decision, ok := c.Get("jidar_decision"); ok {
+			if d, ok := decision.(*jidar.Decision); ok {
+				c.JSON(200, gin.H{
+					"message":   "Protected endpoint",
+					"verdict":   d.Verdict,
+					"reason":    d.Reason,
+					"client_ip": c.ClientIP(),
+				})
+				return
+			}
+		}
+		c.JSON(200, gin.H{"message": "Protected endpoint", "verdict": "allow"})
+	})
+
+	r.POST("/api/login", func(c *gin.Context) {
+		c.JSON(200, gin.H{
+			"message": "Login endpoint",
+			"verdict": "processed",
+		})
+	})
+
+	fmt.Println("Gin test server running on :8889")
+	fmt.Println("Endpoints:")
+	fmt.Println("  GET  /health        - Health check")
+	fmt.Println("  GET  /              - Public endpoint")
+	fmt.Println("  GET  /protected     - Protected with Jidar")
+	fmt.Println("  POST /api/login     - Login endpoint")
+
+	r.Run(":8889")
+}

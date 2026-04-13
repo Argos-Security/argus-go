@@ -78,8 +78,10 @@ func HTTP(client *jidar.Client, config *HTTPConfig) func(http.Handler) http.Hand
 			payload := map[string]interface{}{
 				"event_type": r.Method,
 				"path":       r.URL.Path,
+				"query":      r.URL.RawQuery,
 				"user_id":    getUserIDFromRequest(r, config),
 				"ip_address": clientIP,
+				"user_agent": r.UserAgent(),
 				"status":     "success",
 			}
 
@@ -87,40 +89,37 @@ func HTTP(client *jidar.Client, config *HTTPConfig) func(http.Handler) http.Hand
 				payload["headers"] = headerToMap(r.Header)
 			}
 
-			var decision *jidar.Decision
+			var event *jidar.Event
 
 			if config.Mode == "sync" {
-				// Synchronous: wait for decision
-				event, err := client.Ingest(payload, map[string]string{"source": "middleware-http-sync"})
-				if err == nil {
-					decision, _ = client.GetDecision(event.ID)
-				}
+				event, _ = client.Ingest(payload, map[string]string{"source": "middleware-http-sync"})
 
-				if decision != nil && (decision.Verdict == "block" || decision.Verdict == "Block") {
+				if event != nil && (event.Signal == "BLOCK" || event.Signal == "block") {
+					reason := "Request blocked by security policy"
+					if event.Decision != nil {
+						reason = event.Decision.Reason
+					}
 					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("X-Jidar-Verdict", "block")
-					w.Header().Set("X-Jidar-Reason", decision.Reason)
+					w.Header().Set("X-Jidar-Verdict", "BLOCK")
+					w.Header().Set("X-Jidar-Reason", reason)
 					w.WriteHeader(http.StatusForbidden)
-					w.Write([]byte(`{"error":"blocked","reason":"` + decision.Reason + `"}`))
+					w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
 					return
 				}
+
+				if event != nil {
+					w.Header().Set("X-Jidar-Verdict", event.Signal)
+					if event.Decision != nil {
+						w.Header().Set("X-Jidar-Reason", event.Decision.Reason)
+					}
+				}
 			} else {
-				// Asynchronous: queue and continue
 				client.QueueEvent(payload, map[string]string{"source": "middleware-http-async"})
-			}
-
-			// Wrap response writer to capture decision
-			rw := &statusResponseWriter{ResponseWriter: w}
-			next.ServeHTTP(rw, r)
-
-			// Add response headers
-			if decision != nil {
-				w.Header().Set("X-Jidar-Verdict", decision.Verdict)
-				w.Header().Set("X-Jidar-Reason", decision.Reason)
-			} else if config.Mode == "async" {
 				w.Header().Set("X-Jidar-Verdict", "allow")
 				w.Header().Set("X-Jidar-Reason", "async_pending")
 			}
+
+			next.ServeHTTP(w, r)
 		})
 	}
 }

@@ -66,17 +66,38 @@ type Config struct {
 // Option configures the client
 type Option func(*Config)
 
+// IngestResponse is the response from the ingest endpoint
+type IngestResponse struct {
+	EventID      string  `json:"event_id"`
+	Verdict      string  `json:"verdict"`
+	Reason       string  `json:"reason"`
+	AnomalyScore float64 `json:"anomaly_score"`
+}
+
 // Event represents an event sent to Jidar
 type Event struct {
 	ID             string                 `json:"ID"`
+	EventID        string                 `json:"event_id"`
 	SessionID      string                 `json:"SessionID"`
 	EnvironmentID  string                 `json:"EnvironmentID"`
 	Time           string                 `json:"Time"`
+	Signal         string                 `json:"Signal"`
+	Verdict        *Verdict               `json:"Verdict,omitempty"`
 	Payload        map[string]interface{} `json:"Payload"`
 	Session        *Session               `json:"Session,omitempty"`
 	Environment    map[string]interface{} `json:"Environment,omitempty"`
 	Decision       *Decision              `json:"Decision,omitempty"`
 	Investigations []Investigation        `json:"Investigations,omitempty"`
+}
+
+// Verdict represents the verdict from the backend
+type Verdict struct {
+	ExecutiveSummary     string  `json:"ExecutiveSummary"`
+	ThreatClassification string  `json:"ThreatClassification"`
+	Severity             int     `json:"Severity"`
+	RecommendedAction    string  `json:"RecommendedAction"`
+	Model                string  `json:"Model"`
+	Confidence           float64 `json:"Confidence"`
 }
 
 // Decision represents a decision/verdict from Jidar
@@ -369,6 +390,24 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 			}
 		}
 
+		// 403 can be a valid security response (BLOCK verdict) not an error
+		if resp.StatusCode == 403 {
+			// Check if it's a valid event response (has event_id) or an actual error
+			var respMap map[string]interface{}
+			if json.Unmarshal(respBody, &respMap) == nil {
+				if _, hasEventID := respMap["event_id"]; hasEventID {
+					// It's a valid security response with event data
+					return respBody, nil
+				}
+			}
+			// Otherwise it's an actual error
+			return nil, &JidarAPIError{
+				Message:    fmt.Sprintf("API error: %d", resp.StatusCode),
+				StatusCode: resp.StatusCode,
+				Response:   string(respBody),
+			}
+		}
+
 		if resp.StatusCode == 429 {
 			retryAfter := 60.0
 			if ra := resp.Header.Get("Retry-After"); ra != "" {
@@ -418,7 +457,20 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 		"payload": payload,
 	}
 	if metadata != nil {
-		data["metadata"] = metadata
+		formattedMetadata := make(map[string]string)
+		if v, ok := metadata["externalID"]; ok {
+			formattedMetadata["externalID"] = v
+		} else if v, ok := metadata["external_id"]; ok {
+			formattedMetadata["externalID"] = v
+		}
+		if v, ok := metadata["sessionID"]; ok {
+			formattedMetadata["sessionID"] = v
+		} else if v, ok := metadata["session_id"]; ok {
+			formattedMetadata["sessionID"] = v
+		}
+		if len(formattedMetadata) > 0 {
+			data["metadata"] = formattedMetadata
+		}
 	}
 
 	respBody, err := c.request("POST", "/api/v1/ingest", data)
@@ -426,12 +478,24 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 		return nil, err
 	}
 
-	var event Event
-	if err := json.Unmarshal(respBody, &event); err != nil {
+	var response IngestResponse
+	if err := json.Unmarshal(respBody, &response); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
 	}
 
-	return &event, nil
+	event := &Event{
+		ID:       response.EventID,
+		EventID:  response.EventID,
+		Signal:   response.Verdict,
+		Payload:  payload,
+		Decision: &Decision{Verdict: response.Verdict, Reason: response.Reason},
+	}
+
+	if response.AnomalyScore > 0 {
+		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", response.AnomalyScore, response.Reason)
+	}
+
+	return event, nil
 }
 
 // IngestBatch sends multiple events in a single request
@@ -448,9 +512,19 @@ func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[s
 		return nil, err
 	}
 
-	var events []Event
-	if err := json.Unmarshal(respBody, &events); err != nil {
+	var responses []IngestResponse
+	if err := json.Unmarshal(respBody, &responses); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal events: %w", err)
+	}
+
+	events := make([]Event, len(responses))
+	for i, r := range responses {
+		events[i] = Event{
+			ID:       r.EventID,
+			EventID:  r.EventID,
+			Signal:   r.Verdict,
+			Decision: &Decision{Verdict: r.Verdict, Reason: r.Reason},
+		}
 	}
 
 	return events, nil

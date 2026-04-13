@@ -76,8 +76,10 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 			payload := map[string]interface{}{
 				"event_type": r.Method,
 				"path":       path,
+				"query":      r.URL.RawQuery,
 				"user_id":    getUserIDChi(r, config),
 				"ip_address": clientIP,
+				"user_agent": r.UserAgent(),
 				"status":     "success",
 			}
 
@@ -92,34 +94,30 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 					return
 				}
 
-				decision, err := client.GetDecision(event.ID)
-				if err != nil {
-					next.ServeHTTP(w, r)
+				if event.Signal == "BLOCK" || event.Signal == "block" {
+					reason := "Request blocked by security policy"
+					if event.Decision != nil {
+						reason = event.Decision.Reason
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("X-Jidar-Verdict", "BLOCK")
+					w.Header().Set("X-Jidar-Reason", reason)
+					w.WriteHeader(http.StatusForbidden)
+					w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
 					return
 				}
 
-				if decision.Verdict == "block" || decision.Verdict == "Block" {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusForbidden)
-					w.Write([]byte(`{"error":"blocked","reason":"` + decision.Reason + `"}`))
-					return
+				w.Header().Set("X-Jidar-Verdict", event.Signal)
+				if event.Decision != nil {
+					w.Header().Set("X-Jidar-Reason", event.Decision.Reason)
 				}
 			} else {
 				client.QueueEvent(payload, map[string]string{"source": "middleware-chi-async"})
-			}
-
-			// Wrap response writer to add headers
-			rw := &responseWriter{ResponseWriter: w, decision: nil}
-			next.ServeHTTP(rw, r)
-
-			// Add response headers
-			if rw.decision != nil {
-				w.Header().Set("X-Jidar-Verdict", rw.decision.Verdict)
-				w.Header().Set("X-Jidar-Reason", rw.decision.Reason)
-			} else if config.Mode == "async" {
 				w.Header().Set("X-Jidar-Verdict", "allow")
 				w.Header().Set("X-Jidar-Reason", "async_pending")
 			}
+
+			next.ServeHTTP(w, r)
 		})
 	}
 }
