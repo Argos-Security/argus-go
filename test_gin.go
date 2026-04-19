@@ -7,9 +7,9 @@ import (
 	"log"
 	"os"
 
+	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/Jidar0x0/argus-go/middleware"
 	"github.com/gin-gonic/gin"
-	"jidar-go/src/jidar"
-	"jidar-go/src/jidar/middleware"
 )
 
 func main() {
@@ -18,9 +18,9 @@ func main() {
 		log.Fatal("Please set JIDAR_API_KEY environment variable")
 	}
 
-	client, err := jidar.NewClient(
+	client, err := argus.NewClient(
 		apiKey,
-		jidar.WithBaseURL("http://localhost:7656"),
+		argus.WithBaseURL("http://localhost:7656"),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -42,15 +42,15 @@ func main() {
 
 	r.GET("/", func(c *gin.Context) {
 		c.JSON(200, gin.H{
-			"message":    "Gin server with Jidar middleware",
+			"message":    "Gin server with Argus middleware",
 			"client_ip":  c.ClientIP(),
 			"user_agent": c.Request.UserAgent(),
 		})
 	})
 
 	r.GET("/protected", func(c *gin.Context) {
-		if decision, ok := c.Get("jidar_decision"); ok {
-			if d, ok := decision.(*jidar.Decision); ok {
+		if decision, ok := c.Get("argus_decision"); ok {
+			if d, ok := decision.(*argus.Decision); ok {
 				c.JSON(200, gin.H{
 					"message":   "Protected endpoint",
 					"verdict":   d.Verdict,
@@ -74,7 +74,7 @@ func main() {
 	fmt.Println("Endpoints:")
 	fmt.Println("  GET  /health        - Health check")
 	fmt.Println("  GET  /              - Public endpoint")
-	fmt.Println("  GET  /protected     - Protected with Jidar")
+	fmt.Println("  GET  /protected     - Protected with Argus")
 	fmt.Println("  POST /api/login     - Login endpoint")
 
 	r.Run(":8889")

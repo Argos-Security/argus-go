@@ -1,7 +1,7 @@
 /*
-Jidar SDK - Chi Middleware
+Jidar SDK - Go HTTP Middleware
 
-Provides middleware for Chi web framework.
+Provides middleware for standard library net/http.
 */
 package middleware
 
@@ -10,42 +10,43 @@ import (
 	"net/http"
 	"strings"
 
-	"jidar-go/src/jidar"
+	"github.com/Jidar0x0/argus-go/argus"
 )
 
-// ChiMiddlewareConfig contains configuration for Chi middleware
-type ChiMiddlewareConfig struct {
+// HTTPConfig contains configuration for HTTP middleware
+type HTTPConfig struct {
 	Mode           string
 	IncludeHeaders bool
 	ExcludePaths   []string
 	IdentityHeader string
 }
 
-// Chi returns a Chi middleware function
-func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) http.Handler {
+// HTTP returns a standard library HTTP middleware handler.
+// This works with any framework that uses http.Handler.
+func HTTP(client *argus.Client, config *HTTPConfig) func(http.Handler) http.Handler {
 	if config == nil {
-		config = &ChiMiddlewareConfig{
+		config = &HTTPConfig{
 			Mode:           "async",
 			IncludeHeaders: true,
-			ExcludePaths:   defaultGinExcludePaths,
+			ExcludePaths:   []string{"/health", "/metrics"},
 			IdentityHeader: "X-User-ID",
 		}
 	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			path := r.URL.Path
-
 			// Skip excluded paths
-			if shouldSkipPath(path, config.ExcludePaths) {
+			if shouldSkipPath(r.URL.Path, config.ExcludePaths) {
 				next.ServeHTTP(w, r)
 				return
 			}
 
+			clientIP := getClientIPFromRequest(r)
+
 			// Check if IP or user is blocked (fail-fast)
-			clientIP := getClientIPChi(r)
-			userID := getUserIDChi(r, config)
 			if client != nil {
+				userID := getUserIDFromRequest(r, config)
+				// Skip block check for anonymous users
 				if userID != "anonymous" {
 					status, err := client.CheckAccess(clientIP, userID)
 					if err == nil && status.Blocked {
@@ -61,6 +62,7 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 						return
 					}
 				} else {
+					// For anonymous users, only check IP
 					blocked, reason, err := client.IsBlocked(clientIP)
 					if err == nil && blocked {
 						w.Header().Set("Content-Type", "application/json")
@@ -75,9 +77,9 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 
 			payload := map[string]interface{}{
 				"event_type": r.Method,
-				"path":       path,
+				"path":       r.URL.Path,
 				"query":      r.URL.RawQuery,
-				"user_id":    getUserIDChi(r, config),
+				"user_id":    getUserIDFromRequest(r, config),
 				"ip_address": clientIP,
 				"user_agent": r.UserAgent(),
 				"status":     "success",
@@ -87,14 +89,12 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 				payload["headers"] = headerToMap(r.Header)
 			}
 
-			if config.Mode == "sync" {
-				event, err := client.Ingest(payload, map[string]string{"source": "middleware-chi-sync"})
-				if err != nil {
-					next.ServeHTTP(w, r)
-					return
-				}
+			var event *argus.Event
 
-				if event.Signal == "BLOCK" || event.Signal == "block" {
+			if config.Mode == "sync" {
+				event, _ = client.Ingest(payload, map[string]string{"source": "middleware-http-sync"})
+
+				if event != nil && (event.Signal == "BLOCK" || event.Signal == "block") {
 					reason := "Request blocked by security policy"
 					if event.Decision != nil {
 						reason = event.Decision.Reason
@@ -107,12 +107,14 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 					return
 				}
 
-				w.Header().Set("X-Jidar-Verdict", event.Signal)
-				if event.Decision != nil {
-					w.Header().Set("X-Jidar-Reason", event.Decision.Reason)
+				if event != nil {
+					w.Header().Set("X-Jidar-Verdict", event.Signal)
+					if event.Decision != nil {
+						w.Header().Set("X-Jidar-Reason", event.Decision.Reason)
+					}
 				}
 			} else {
-				client.QueueEvent(payload, map[string]string{"source": "middleware-chi-async"})
+				client.QueueEvent(payload, map[string]string{"source": "middleware-http-async"})
 				w.Header().Set("X-Jidar-Verdict", "allow")
 				w.Header().Set("X-Jidar-Reason", "async_pending")
 			}
@@ -122,16 +124,43 @@ func Chi(client *jidar.Client, config *ChiMiddlewareConfig) func(http.Handler) h
 	}
 }
 
-type responseWriter struct {
+// WrapHandler wraps a standard library HTTP handler with Jidar middleware.
+// This is useful for gorilla/mux, chi, or any http.Handler based router.
+func WrapHandler(client *argus.Client, handler http.Handler, config *HTTPConfig) http.Handler {
+	middleware := HTTP(client, config)
+	return middleware(handler)
+}
+
+// WrapMux wraps a gorilla/mux Router with Jidar middleware.
+func WrapMux(client *argus.Client, mux *http.ServeMux, config *HTTPConfig) http.Handler {
+	return WrapHandler(client, mux, config)
+}
+
+type statusResponseWriter struct {
 	http.ResponseWriter
-	decision *jidar.Decision
+	wroteHeader bool
+	statusCode  int
 }
 
-func (w *responseWriter) WriteHeader(statusCode int) {
-	w.ResponseWriter.WriteHeader(statusCode)
+func (w *statusResponseWriter) WriteHeader(statusCode int) {
+	if !w.wroteHeader {
+		w.statusCode = statusCode
+		w.wroteHeader = true
+		w.ResponseWriter.WriteHeader(statusCode)
+	}
 }
 
-func getClientIPChi(r *http.Request) string {
+func (w *statusResponseWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.statusCode = http.StatusOK
+		w.wroteHeader = true
+		w.ResponseWriter.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func getClientIPFromRequest(r *http.Request) string {
+	// Check X-Forwarded-For header
 	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
 		parts := strings.Split(forwarded, ",")
 		if len(parts) > 0 {
@@ -139,10 +168,12 @@ func getClientIPChi(r *http.Request) string {
 		}
 	}
 
+	// Check X-Real-IP header
 	if realIP := r.Header.Get("X-Real-IP"); realIP != "" {
 		return realIP
 	}
 
+	// Fall back to remote address
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -150,7 +181,7 @@ func getClientIPChi(r *http.Request) string {
 	return ip
 }
 
-func getUserIDChi(r *http.Request, config *ChiMiddlewareConfig) string {
+func getUserIDFromRequest(r *http.Request, config *HTTPConfig) string {
 	headerName := config.IdentityHeader
 	if headerName == "" {
 		headerName = "X-User-ID"
@@ -158,6 +189,13 @@ func getUserIDChi(r *http.Request, config *ChiMiddlewareConfig) string {
 
 	if userID := r.Header.Get(headerName); userID != "" {
 		return userID
+	}
+
+	// Check common auth headers
+	for _, h := range []string{"X-User-ID", "X-Auth-User-ID", "Remote-User"} {
+		if userID := r.Header.Get(h); userID != "" {
+			return userID
+		}
 	}
 
 	return "anonymous"

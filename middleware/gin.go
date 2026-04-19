@@ -6,8 +6,8 @@ Provides middleware for Gin web framework.
 package middleware
 
 import (
+	"github.com/Jidar0x0/argus-go/argus"
 	"github.com/gin-gonic/gin"
-	"jidar-go/src/jidar"
 )
 
 // GinMiddlewareConfig contains configuration for Gin middleware
@@ -21,7 +21,7 @@ type GinMiddlewareConfig struct {
 var defaultGinExcludePaths = []string{"/health", "/metrics", "/_health"}
 
 // Gin returns a Gin middleware handler
-func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
+func Gin(client *argus.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 	if config == nil {
 		config = &GinMiddlewareConfig{
 			Mode:           "async",
@@ -84,7 +84,7 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 			}
 
 			// Store event in context (contains Signal/Verdict from ingest response)
-			c.Set("jidar_event", event)
+			c.Set("argus_event", event)
 
 			// Block if verdict is BLOCK
 			if event.Signal == "BLOCK" || event.Signal == "block" {
@@ -109,8 +109,8 @@ func Gin(client *jidar.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 		c.Next()
 
 		// Add response headers
-		if eventVal, exists := c.Get("jidar_event"); exists {
-			if event, ok := eventVal.(*jidar.Event); ok {
+		if eventVal, exists := c.Get("argus_event"); exists {
+			if event, ok := eventVal.(*argus.Event); ok {
 				c.Header("X-Jidar-Verdict", event.Signal)
 				if event.Decision != nil {
 					c.Header("X-Jidar-Reason", event.Decision.Reason)

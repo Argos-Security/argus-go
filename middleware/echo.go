@@ -8,8 +8,8 @@ package middleware
 import (
 	"strings"
 
+	"github.com/Jidar0x0/argus-go/argus"
 	"github.com/labstack/echo/v4"
-	"jidar-go/src/jidar"
 )
 
 // EchoMiddlewareConfig contains configuration for Echo middleware
@@ -21,7 +21,7 @@ type EchoMiddlewareConfig struct {
 }
 
 // Echo returns an Echo middleware handler
-func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFunc {
+func Echo(client *argus.Client, config *EchoMiddlewareConfig) echo.MiddlewareFunc {
 	if config == nil {
 		config = &EchoMiddlewareConfig{
 			Mode:           "async",
@@ -89,7 +89,7 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 					return next(c)
 				}
 
-				c.Set("jidar_event", event)
+				c.Set("argus_event", event)
 
 				if event.Signal == "BLOCK" || event.Signal == "block" {
 					reason := "Request blocked by security policy"
@@ -110,9 +110,9 @@ func Echo(client *jidar.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 			err := next(c)
 
 			// Add response headers
-			eventVal := c.Get("jidar_event")
+			eventVal := c.Get("argus_event")
 			if eventVal != nil {
-				if event, ok := eventVal.(*jidar.Event); ok {
+				if event, ok := eventVal.(*argus.Event); ok {
 					c.Response().Header().Set("X-Jidar-Verdict", event.Signal)
 					if event.Decision != nil {
 						c.Response().Header().Set("X-Jidar-Reason", event.Decision.Reason)

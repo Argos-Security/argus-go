@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"os"
 
-	"jidar-go/src/jidar"
+	"github.com/Jidar0x0/argus-go/argus"
 )
 
 var (
-	jidarClient *jidar.Client
+	argusClient *argus.Client
 	port        = os.Getenv("PORT")
 )
 
@@ -28,15 +28,15 @@ func main() {
 	}
 
 	var err error
-	jidarClient, err = jidar.NewClient(
+	argusClient, err = argus.NewClient(
 		apiKey,
-		jidar.WithBaseURL("http://localhost:7656"),
-		jidar.WithMaxRetries(3),
+		argus.WithBaseURL("http://localhost:7656"),
+		argus.WithMaxRetries(3),
 	)
 	if err != nil {
-		log.Fatalf("Failed to create Jidar client: %v", err)
+		log.Fatalf("Failed to create Argus client: %v", err)
 	}
-	defer jidarClient.Close()
+	defer argusClient.Close()
 
 	http.HandleFunc("/health", healthHandler)
 	http.HandleFunc("/ingest", ingestHandler)
@@ -55,7 +55,7 @@ func main() {
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
-	jidarHealth, err := jidarClient.HealthCheck()
+	argusHealth, err := argusClient.HealthCheck()
 	if err != nil {
 		json.NewEncoder(w).Encode(map[string]string{
 			"status": "error",
@@ -65,7 +65,7 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"api_status":    "ok",
-		"jidar_backend": jidarHealth,
+		"argus_backend": argusHealth,
 	})
 }
 
@@ -81,12 +81,12 @@ func ingestHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, err := jidarClient.Ingest(payload, map[string]string{
+	event, err := argusClient.Ingest(payload, map[string]string{
 		"source":     "test-api",
 		"externalID": r.RemoteAddr,
 	})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Jidar error: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Argus error: %v", err), http.StatusInternalServerError)
 		return
 	}
 
@@ -113,7 +113,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, err := jidarClient.Ingest(map[string]interface{}{
+	event, err := argusClient.Ingest(map[string]interface{}{
 		"event_type": "login",
 		"user_id":    req.UserID,
 		"ip_address": req.IP,
@@ -123,11 +123,11 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		"externalID": req.UserID,
 	})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Jidar error: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Argus error: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	decision, _ := jidarClient.GetDecision(event.ID)
+	decision, _ := argusClient.GetDecision(event.ID)
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"event":    event,
@@ -141,7 +141,7 @@ func sqliHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, err := jidarClient.Ingest(map[string]interface{}{
+	event, err := argusClient.Ingest(map[string]interface{}{
 		"event_type": "request",
 		"method":     "GET",
 		"path":       "/api/users?id=1' OR '1'='1",
@@ -154,11 +154,11 @@ func sqliHandler(w http.ResponseWriter, r *http.Request) {
 		"externalID": "sqli-test",
 	})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Jidar error: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Argus error: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	decision, _ := jidarClient.GetDecision(event.ID)
+	decision, _ := argusClient.GetDecision(event.ID)
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"event":    event,
@@ -172,7 +172,7 @@ func xssHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	event, err := jidarClient.Ingest(map[string]interface{}{
+	event, err := argusClient.Ingest(map[string]interface{}{
 		"event_type": "request",
 		"method":     "POST",
 		"path":       "/api/comment",
@@ -182,11 +182,11 @@ func xssHandler(w http.ResponseWriter, r *http.Request) {
 		"externalID": "xss-test",
 	})
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Jidar error: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Argus error: %v", err), http.StatusInternalServerError)
 		return
 	}
 
-	decision, _ := jidarClient.GetDecision(event.ID)
+	decision, _ := argusClient.GetDecision(event.ID)
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"event":    event,

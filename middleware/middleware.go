@@ -6,12 +6,12 @@ Package middleware provides framework-specific middleware for Jidar security.
 Usage:
 
 	import (
-		"jidar-go/src/jidar"
-		"jidar-go/src/jidar/middleware"
+		"github.com/Jidar0x0/argus-go/argus"
+		"github.com/Jidar0x0/argus-go/argus/middleware"
 	)
 
 	// Create client
-	client, _ := jidar.NewClient("jidar_env_...")
+	client, _ := argus.NewClient("argus_env_...")
 
 	// Gin
 	r := gin.Default()

@@ -1,10 +1,10 @@
 #!/bin/bash
 
 echo "========================================"
-echo "Jidar Middleware Test Runner"
+echo "Argus Middleware Test Runner"
 echo "========================================"
 
-API_KEY=${JIDAR_API_KEY:-jidar_env_491b41bcc413856f9429c22e6371adea}
+API_KEY=${JIDAR_API_KEY:-argus_env_491b41bcc413856f9429c22e6371adea}
 BASE_URL=${JIDAR_BASE_URL:-http://localhost:7656}
 
 echo "API Key: $API_KEY"
@@ -32,8 +32,8 @@ test_framework() {
     curl -s "http://localhost:$port/" | jq .
     
     echo ""
-    echo "3. Protected endpoint (should ingest to Jidar):"
-    curl -sv "http://localhost:$port/protected" 2>&1 | grep -E "(X-Jidar|Verdict|reason)"
+    echo "3. Protected endpoint (should ingest to Argus):"
+    curl -sv "http://localhost:$port/protected" 2>&1 | grep -E "(X-Argus|Verdict|reason)"
     
     echo ""
     echo "4. Test with SQLi pattern:"
@@ -68,7 +68,7 @@ if [ $# -eq 0 ]; then
     echo "No test servers running."
     echo ""
     echo "To start a server, open a new terminal and run one of:"
-    echo "  cd jidar-go"
+    echo "  cd argus-go"
     echo "  JIDAR_API_KEY=$API_KEY go run test_gin.go"
     echo "  JIDAR_API_KEY=$API_KEY go run test_echo.go"
     echo "  JIDAR_API_KEY=$API_KEY go run test_chi.go"

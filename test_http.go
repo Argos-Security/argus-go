@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 
-	"jidar-go/src/jidar"
-	"jidar-go/src/jidar/middleware"
+	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/Jidar0x0/argus-go/middleware"
 )
 
 func main() {
@@ -19,9 +19,9 @@ func main() {
 		log.Fatal("Please set JIDAR_API_KEY environment variable")
 	}
 
-	client, err := jidar.NewClient(
+	client, err := argus.NewClient(
 		apiKey,
-		jidar.WithBaseURL("http://localhost:7656"),
+		argus.WithBaseURL("http://localhost:7656"),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -44,7 +44,7 @@ func main() {
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"message": "Net/HTTP server with Jidar middleware"}`))
+		w.Write([]byte(`{"message": "Net/HTTP server with Argus middleware"}`))
 	})
 
 	mux.HandleFunc("/protected", func(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +56,7 @@ func main() {
 	fmt.Println("Endpoints:")
 	fmt.Println("  GET  /health        - Health check")
 	fmt.Println("  GET  /              - Public endpoint")
-	fmt.Println("  GET  /protected     - Protected with Jidar")
+	fmt.Println("  GET  /protected     - Protected with Argus")
 
 	log.Fatal(http.ListenAndServe(":8893", handler))
 }

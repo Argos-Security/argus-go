@@ -8,8 +8,8 @@ package middleware
 import (
 	"strings"
 
+	"github.com/Jidar0x0/argus-go/argus"
 	"github.com/gofiber/fiber/v2"
-	"jidar-go/src/jidar"
 )
 
 // FiberConfig contains configuration for Fiber middleware
@@ -21,7 +21,7 @@ type FiberConfig struct {
 }
 
 // Fiber returns a Fiber middleware handler.
-func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
+func Fiber(client *argus.Client, config *FiberConfig) fiber.Handler {
 	if config == nil {
 		config = &FiberConfig{
 			Mode:           "async",
@@ -89,7 +89,7 @@ func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
 		if config.Mode == "sync" {
 			event, err := client.Ingest(payload, map[string]string{"source": "middleware-fiber-sync"})
 			if err == nil {
-				c.Locals("jidar_event", event)
+				c.Locals("argus_event", event)
 
 				if event.Signal == "BLOCK" || event.Signal == "block" {
 					reason := "Request blocked by security policy"
@@ -118,8 +118,8 @@ func Fiber(client *jidar.Client, config *FiberConfig) fiber.Handler {
 		err := c.Next()
 
 		// Add response headers from locals
-		if eventVal := c.Locals("jidar_event"); eventVal != nil {
-			if event, ok := eventVal.(*jidar.Event); ok {
+		if eventVal := c.Locals("argus_event"); eventVal != nil {
+			if event, ok := eventVal.(*argus.Event); ok {
 				c.Set("X-Jidar-Verdict", event.Signal)
 				if event.Decision != nil {
 					c.Set("X-Jidar-Reason", event.Decision.Reason)

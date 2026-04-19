@@ -1,4 +1,4 @@
-module jidar-go
+module github.com/Jidar0x0/argus-go
 
 go 1.21
 

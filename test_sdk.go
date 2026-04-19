@@ -1,3 +1,4 @@
+//go:build ignore
 // +build ignore
 
 package main
@@ -6,15 +7,15 @@ import (
 	"fmt"
 	"log"
 
-	"jidar-go/src/jidar"
+	"github.com/Jidar0x0/argus-go/argus"
 )
 
 func main() {
 	// Create client
-	client, err := jidar.NewClient(
+	client, err := argus.NewClient(
 		"jidar_env_d25a92903960894f98cb94a1f535ab372b2ec44371900f73938b740c56ecd55e",
-		jidar.WithBaseURL("http://localhost:7656"),
-		jidar.WithMaxRetries(3),
+		argus.WithBaseURL("http://localhost:7656"),
+		argus.WithMaxRetries(3),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -39,9 +40,9 @@ func main() {
 	event, err := client.Ingest(
 		map[string]interface{}{
 			"event_type": "login",
-			"user_id":   "go_test_user",
+			"user_id":    "go_test_user",
 			"ip_address": "192.168.1.1",
-			"status":    "success",
+			"status":     "success",
 		},
 		map[string]string{
 			"source":     "go_sdk_test",
@@ -71,9 +72,9 @@ func main() {
 	event2, err := client.Ingest(
 		map[string]interface{}{
 			"event_type": "login",
-			"user_id":   "go_test_user",
+			"user_id":    "go_test_user",
 			"ip_address": "192.168.1.1",
-			"status":    "failed",
+			"status":     "failed",
 		},
 		map[string]string{
 			"source":     "go_sdk_test",

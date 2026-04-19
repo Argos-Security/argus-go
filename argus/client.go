@@ -9,7 +9,7 @@ Features:
 - Event queue for offline resilience
 - Connection pooling
 */
-package jidar
+package argus
 
 import (
 	"bytes"
@@ -61,17 +61,78 @@ type Config struct {
 	CircuitBreakerTimeout   time.Duration
 	QueueSize               int
 	HTTPClient              *http.Client
+	AutoBlockOnBlock        bool          // Automatically block IP when ingest returns BLOCK verdict
+	AutoBlockTTL            time.Duration // TTL for auto-blocked IPs (default 1 hour)
 }
 
 // Option configures the client
 type Option func(*Config)
 
-// IngestResponse is the response from the ingest endpoint
-type IngestResponse struct {
-	EventID      string  `json:"event_id"`
-	Verdict      string  `json:"verdict"`
-	Reason       string  `json:"reason"`
-	AnomalyScore float64 `json:"anomaly_score"`
+// Ingest sends a single event to the Jidar API
+func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]string) (*Event, error) {
+	data := map[string]interface{}{
+		"payload": payload,
+	}
+	if metadata != nil {
+		formattedMetadata := make(map[string]string)
+		if v, ok := metadata["externalID"]; ok {
+			formattedMetadata["externalID"] = v
+		} else if v, ok := metadata["external_id"]; ok {
+			formattedMetadata["externalID"] = v
+		}
+		if v, ok := metadata["sessionID"]; ok {
+			formattedMetadata["sessionID"] = v
+		} else if v, ok := metadata["session_id"]; ok {
+			formattedMetadata["sessionID"] = v
+		}
+		if len(formattedMetadata) > 0 {
+			data["metadata"] = formattedMetadata
+		}
+	}
+
+	respBody, err := c.request("POST", "/api/v1/ingest", data)
+	if err != nil {
+		return nil, err
+	}
+
+	var response struct {
+		EventID      string  `json:"event_id"`
+		Verdict      string  `json:"verdict"`
+		Reason       string  `json:"reason"`
+		AnomalyScore float64 `json:"anomaly_score"`
+	}
+	if err := json.Unmarshal(respBody, &response); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
+	}
+
+	event := &Event{
+		ID:       response.EventID,
+		EventID:  response.EventID,
+		Signal:   response.Verdict,
+		Payload:  payload,
+		Decision: &Decision{Verdict: response.Verdict, Reason: response.Reason},
+	}
+
+	if response.AnomalyScore > 0 {
+		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", response.AnomalyScore, response.Reason)
+	}
+
+	// Auto-block IP if verdict is BLOCK and auto-block is enabled
+	if c.config.AutoBlockOnBlock && response.Verdict == "BLOCK" {
+		if clientIP, ok := metadata["client_ip"]; ok && clientIP != "" {
+			if envID, ok := metadata["env_id"]; ok && envID != "" {
+				go func(ip, envID string) {
+					if _, err := c.BlockIP(ip, envID, "auto_blocked: ML verdict"); err != nil {
+						fmt.Printf("[Jidar] Auto-block failed for IP %s: %v\n", ip, err)
+					} else {
+						fmt.Printf("[Jidar] Auto-blocked IP %s after BLOCK verdict\n", ip)
+					}
+				}(clientIP, envID)
+			}
+		}
+	}
+
+	return event, nil
 }
 
 // Event represents an event sent to Jidar
@@ -210,6 +271,8 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 		CircuitBreakerThreshold: DefaultCircuitBreakerThreshold,
 		CircuitBreakerTimeout:   DefaultCircuitBreakerTimeout,
 		QueueSize:               DefaultQueueSize,
+		AutoBlockOnBlock:        false,
+		AutoBlockTTL:            1 * time.Hour,
 	}
 
 	for _, opt := range opts {
@@ -260,6 +323,16 @@ func WithRetryStrategy(strategy RetryStrategy) Option {
 func WithHTTPClient(client *http.Client) Option {
 	return func(c *Config) {
 		c.HTTPClient = client
+	}
+}
+
+// WithAutoBlock enables auto-blocking IP when ingest returns BLOCK verdict
+func WithAutoBlock(enabled bool, ttl ...time.Duration) Option {
+	return func(c *Config) {
+		c.AutoBlockOnBlock = enabled
+		if len(ttl) > 0 {
+			c.AutoBlockTTL = ttl[0]
+		}
 	}
 }
 
@@ -451,53 +524,6 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 	return nil, lastErr
 }
 
-// Ingest sends a single event to the Jidar API
-func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]string) (*Event, error) {
-	data := map[string]interface{}{
-		"payload": payload,
-	}
-	if metadata != nil {
-		formattedMetadata := make(map[string]string)
-		if v, ok := metadata["externalID"]; ok {
-			formattedMetadata["externalID"] = v
-		} else if v, ok := metadata["external_id"]; ok {
-			formattedMetadata["externalID"] = v
-		}
-		if v, ok := metadata["sessionID"]; ok {
-			formattedMetadata["sessionID"] = v
-		} else if v, ok := metadata["session_id"]; ok {
-			formattedMetadata["sessionID"] = v
-		}
-		if len(formattedMetadata) > 0 {
-			data["metadata"] = formattedMetadata
-		}
-	}
-
-	respBody, err := c.request("POST", "/api/v1/ingest", data)
-	if err != nil {
-		return nil, err
-	}
-
-	var response IngestResponse
-	if err := json.Unmarshal(respBody, &response); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
-	}
-
-	event := &Event{
-		ID:       response.EventID,
-		EventID:  response.EventID,
-		Signal:   response.Verdict,
-		Payload:  payload,
-		Decision: &Decision{Verdict: response.Verdict, Reason: response.Reason},
-	}
-
-	if response.AnomalyScore > 0 {
-		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", response.AnomalyScore, response.Reason)
-	}
-
-	return event, nil
-}
-
 // IngestBatch sends multiple events in a single request
 func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[string]string) ([]Event, error) {
 	data := map[string]interface{}{
@@ -512,7 +538,12 @@ func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[s
 		return nil, err
 	}
 
-	var responses []IngestResponse
+	var responses []struct {
+		EventID      string  `json:"event_id"`
+		Verdict      string  `json:"verdict"`
+		Reason       string  `json:"reason"`
+		AnomalyScore float64 `json:"anomaly_score"`
+	}
 	if err := json.Unmarshal(respBody, &responses); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal events: %w", err)
 	}
@@ -653,6 +684,86 @@ func (c *Client) IsUserBlocked(userID string) (bool, string, error) {
 	}
 
 	return blocked, reason, nil
+}
+
+// BlocklistEntry represents an entry in the blocklist
+type BlocklistEntry struct {
+	ID            string `json:"id"`
+	Type          string `json:"type"`
+	Value         string `json:"value"`
+	Reason        string `json:"reason"`
+	BlockedAt     string `json:"blocked_at"`
+	ExpiresAt     string `json:"expires_at"`
+	EnvironmentID string `json:"environment_id"`
+}
+
+// GetBlocklist returns all blocked entries
+func (c *Client) GetBlocklist() ([]BlocklistEntry, error) {
+	respBody, err := c.request("GET", "/api/v1/admin/blocklist", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var entries []BlocklistEntry
+	if err := json.Unmarshal(respBody, &entries); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal blocklist: %w", err)
+	}
+
+	return entries, nil
+}
+
+// BlockIP adds an IP to the blocklist
+func (c *Client) BlockIP(ip, environmentID, reason string) (*BlocklistEntry, error) {
+	data := map[string]interface{}{
+		"type":           "ip",
+		"value":          ip,
+		"environment_id": environmentID,
+	}
+	if reason != "" {
+		data["reason"] = reason
+	}
+
+	respBody, err := c.request("POST", "/api/v1/admin/blocklist", data)
+	if err != nil {
+		return nil, err
+	}
+
+	var entry BlocklistEntry
+	if err := json.Unmarshal(respBody, &entry); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal blocklist entry: %w", err)
+	}
+
+	return &entry, nil
+}
+
+// BlockUser adds a user to the blocklist
+func (c *Client) BlockUser(userID, environmentID, reason string) (*BlocklistEntry, error) {
+	data := map[string]interface{}{
+		"type":           "user",
+		"value":          userID,
+		"environment_id": environmentID,
+	}
+	if reason != "" {
+		data["reason"] = reason
+	}
+
+	respBody, err := c.request("POST", "/api/v1/admin/blocklist", data)
+	if err != nil {
+		return nil, err
+	}
+
+	var entry BlocklistEntry
+	if err := json.Unmarshal(respBody, &entry); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal blocklist entry: %w", err)
+	}
+
+	return &entry, nil
+}
+
+// Unblock removes an entry from the blocklist
+func (c *Client) Unblock(entryID string) error {
+	_, err := c.request("DELETE", "/api/v1/admin/blocklist/"+entryID, nil)
+	return err
 }
 
 // BlockStatus represents the result of an access check

@@ -1,7 +1,7 @@
 /*
-Jidar SDK - Example
+Argus SDK - Example
 
-Demonstrates how to use the Jidar SDK in a Go application.
+Demonstrates how to use the Argus SDK in a Go application.
 */
 package main
 
@@ -9,18 +9,18 @@ import (
 	"fmt"
 	"log"
 
-	"jidar-go/src/jidar"
-	"jidar-go/src/jidar/middleware"
+	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/Jidar0x0/argus-go/middleware"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
 	// Create client
-	client, err := jidar.NewClient(
+	client, err := argus.NewClient(
 		"jidar_env_abe8c6e7542cf37b156cbca333c1d190f11bedd031e567aa0bbf091718d0526c",
-		jidar.WithBaseURL("http://localhost:7656"),
-		jidar.WithMaxRetries(3),
+		argus.WithBaseURL("http://localhost:7656"),
+		argus.WithMaxRetries(3),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -73,8 +73,8 @@ func main() {
 	})
 
 	r.GET("/protected", func(c *gin.Context) {
-		decision, _ := c.Get("jidar_decision")
-		if d, ok := decision.(*jidar.Decision); ok {
+		decision, _ := c.Get("argus_decision")
+		if d, ok := decision.(*argus.Decision); ok {
 			c.JSON(200, gin.H{
 				"verdict": d.Verdict,
 				"reason":  d.Reason,

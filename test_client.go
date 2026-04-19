@@ -7,20 +7,20 @@ import (
 	"log"
 	"os"
 
-	"jidar-go/src/jidar"
+	"github.com/Jidar0x0/argus-go/argus"
 )
 
 func main() {
-	client, err := jidar.NewClient(
+	client, err := argus.NewClient(
 		os.Getenv("JIDAR_API_KEY"),
-		jidar.WithBaseURL("http://localhost:7656"),
+		argus.WithBaseURL("http://localhost:7656"),
 	)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
 
-	fmt.Println("=== Jidar Go SDK Test ===")
+	fmt.Println("=== Argus Go SDK Test ===")
 
 	// Test health
 	health, err := client.HealthCheck()
