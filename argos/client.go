@@ -384,6 +384,9 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 
 // Ingest sends a single event to the argos API
 func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]string) (*models.Event, error) {
+	fmt.Printf("[argos] Ingest: sending event type=%v, path=%v, user_id=%v, ip=%v\n",
+		payload["event_type"], payload["path"], payload["user_id"], payload["ip_address"])
+
 	c.mu.RLock()
 	envID := c.config.EnvironmentID
 	c.mu.RUnlock()
@@ -414,6 +417,9 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 	if err := json.Unmarshal(respBody, &response); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
 	}
+
+	fmt.Printf("[argos] Ingest response: event_id=%s, verdict=%s, reason=%s\n",
+		response.EventID, response.Verdict, response.Reason)
 
 	event := &models.Event{
 		ID:       response.EventID,
@@ -567,6 +573,9 @@ func (c *Client) GetDecision(eventID string) (*models.Decision, error) {
 
 // QueueEvent queues an event for later processing
 func (c *Client) QueueEvent(payload map[string]interface{}, metadata map[string]string) {
+	fmt.Printf("[argos] QueueEvent: queuing event type=%v, path=%v, user_id=%v, ip=%v (queue size: %d)\n",
+		payload["event_type"], payload["path"], payload["user_id"], payload["ip_address"], len(c.eventQueue)+1)
+
 	c.queueMu.Lock()
 	defer c.queueMu.Unlock()
 
@@ -579,6 +588,11 @@ func (c *Client) QueueEvent(payload map[string]interface{}, metadata map[string]
 		Payload:  payload,
 		Metadata: metadata,
 	})
+
+	if c.flushInterval == 0 && len(c.eventQueue) >= 10 {
+		fmt.Println("[argos] Queue auto-flushing (10 events reached, no flush interval set)")
+		go c.FlushQueue()
+	}
 }
 
 // FlushQueue sends all queued events to the API
@@ -593,6 +607,8 @@ func (c *Client) FlushQueue() ([]models.Event, error) {
 	copy(events, c.eventQueue)
 	c.eventQueue = nil
 	c.queueMu.Unlock()
+
+	fmt.Printf("[argos] FlushQueue: flushing %d events\n", len(events))
 
 	payloads := make([]map[string]interface{}, len(events))
 	metadata := make([]map[string]string, len(events))
