@@ -1,4 +1,4 @@
-module github.com/argos-sdk/argos-go
+module gitlab.com/argossecops/argus-go
 
 go 1.21
 

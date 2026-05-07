@@ -8,7 +8,7 @@ package middleware
 import (
 	"strings"
 
-	"github.com/argos-sdk/argos-go/argos"
+	"gitlab.com/argossecops/argus-go/argos"
 	"github.com/gofiber/fiber/v2"
 )
 

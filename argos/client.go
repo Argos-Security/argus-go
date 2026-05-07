@@ -23,9 +23,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/argos-sdk/argos-go/argos/core"
-	"github.com/argos-sdk/argos-go/argos/models"
-	"github.com/argos-sdk/argos-go/argos/utils"
+	"gitlab.com/argossecops/argus-go/argos/core"
+	"gitlab.com/argossecops/argus-go/argos/models"
+	"gitlab.com/argossecops/argus-go/argos/utils"
 )
 
 // Default configuration values

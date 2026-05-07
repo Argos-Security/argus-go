@@ -8,7 +8,7 @@ package middleware
 import (
 	"net/http"
 
-	"github.com/argos-sdk/argos-go/argos"
+	"gitlab.com/argossecops/argus-go/argos"
 )
 
 // ChiMiddlewareConfig contains configuration for Chi middleware

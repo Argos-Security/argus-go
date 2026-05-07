@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/argos-sdk/argos-go/argos"
+	"gitlab.com/argossecops/argus-go/argos"
 )
 
 func main() {

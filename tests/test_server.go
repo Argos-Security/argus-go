@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/argos-sdk/argos-go/argos"
+	"gitlab.com/argossecops/argus-go/argos"
 )
 
 var (
