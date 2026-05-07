@@ -7,7 +7,7 @@ import (
 	"log"
 	"os"
 
-	"gitlab.com/argossecops/argus-go/argos"
+	"gitlab.com/argossecops/argos-go/argos"
 )
 
 func main() {

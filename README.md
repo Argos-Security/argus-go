@@ -1,7 +1,7 @@
 # 🛡️ argos SDK for Go
 
-[![Go Reference](https://pkg.go.dev/badge/gitlab.com/argossecops/argus-go.svg)](https://pkg.go.dev/gitlab.com/argossecops/argus-go)
-[![Go Report Card](https://goreportcard.com/badge/gitlab.com/argossecops/argus-go)](https://goreportcard.com/report/gitlab.com/argossecops/argus-go)
+[![Go Reference](https://pkg.go.dev/badge/gitlab.com/argossecops/argos-go.svg)](https://pkg.go.dev/gitlab.com/argossecops/argos-go)
+[![Go Report Card](https://goreportcard.com/badge/gitlab.com/argossecops/argos-go)](https://goreportcard.com/report/gitlab.com/argossecops/argos-go)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **argos** is a production-grade security SDK designed for real-time threat detection, fraud prevention, and automated response. It monitors incoming requests, scores risk using advanced ML models, and enables you to block threats either instantly or asynchronously.
@@ -21,7 +21,7 @@
 ## 📦 Installation
 
 ```bash
-go get gitlab.com/argossecops/argus-go@v1.1.0
+go get gitlab.com/argossecops/argos-go@v1.1.0
 ```
 ```
 
@@ -36,7 +36,7 @@ The simplest way to start monitoring events.
 package main
 
 import (
-	"gitlab.com/argossecops/argus-go/argos"
+	"gitlab.com/argossecops/argos-go/argos"
     "log"
 )
 
@@ -61,9 +61,9 @@ Drop argos into your favorite web framework and get instant protection.
 #### Gin Example
 ```go
 import (
-    "gitlab.com/argossecops/argus-go/argos"
-    "gitlab.com/argossecops/argus-go/middleware"
-    "gitlab.com/argossecops/argus-go/argos/models"
+    "gitlab.com/argossecops/argos-go/argos"
+    "gitlab.com/argossecops/argos-go/middleware"
+    "gitlab.com/argossecops/argos-go/argos/models"
 )
 
 func main() {

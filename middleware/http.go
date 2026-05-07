@@ -8,7 +8,7 @@ package middleware
 import (
 	"net/http"
 
-	"gitlab.com/argossecops/argus-go/argos"
+	"gitlab.com/argossecops/argos-go/argos"
 )
 
 // HTTPConfig contains configuration for HTTP middleware

@@ -6,8 +6,8 @@ Package middleware provides framework-specific middleware for argos security.
 Usage:
 
 	import (
-		"gitlab.com/argossecops/argus-go/argos"
-		"gitlab.com/argossecops/argus-go/middleware"
+		"gitlab.com/argossecops/argos-go/argos"
+		"gitlab.com/argossecops/argos-go/middleware"
 	)
 
 	// Create client

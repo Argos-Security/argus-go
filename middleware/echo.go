@@ -6,7 +6,7 @@ Provides middleware for Echo web framework.
 package middleware
 
 import (
-	"gitlab.com/argossecops/argus-go/argos"
+	"gitlab.com/argossecops/argos-go/argos"
 	"github.com/labstack/echo/v4"
 )
 
