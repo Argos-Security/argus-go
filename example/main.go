@@ -1,7 +1,7 @@
 /*
-Argus SDK - Example
+argos SDK - Example
 
-Demonstrates how to use the Argus SDK in a Go application.
+Demonstrates how to use the argos SDK in a Go application.
 */
 package main
 
@@ -9,18 +9,19 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Jidar0x0/argus-go/argus"
-	"github.com/Jidar0x0/argus-go/middleware"
+	"github.com/argos-sdk/argos-go/argos"
+	"github.com/argos-sdk/argos-go/argos/models"
+	"github.com/argos-sdk/argos-go/middleware"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
 	// Create client
-	client, err := argus.NewClient(
-		"jidar_env_abe8c6e7542cf37b156cbca333c1d190f11bedd031e567aa0bbf091718d0526c",
-		argus.WithBaseURL("http://localhost:7656"),
-		argus.WithMaxRetries(3),
+	client, err := argos.NewClient(
+		"ARGOS_env_abe8c6e7542cf37b156cbca333c1d190f11bedd031e567aa0bbf091718d0526c",
+		argos.WithBaseURL("http://argos-api.tachynoix.net"),
+		argos.WithMaxRetries(3),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -73,8 +74,8 @@ func main() {
 	})
 
 	r.GET("/protected", func(c *gin.Context) {
-		decision, _ := c.Get("argus_decision")
-		if d, ok := decision.(*argus.Decision); ok {
+		decision, _ := c.Get("argos_decision")
+		if d, ok := decision.(*models.Decision); ok {
 			c.JSON(200, gin.H{
 				"verdict": d.Verdict,
 				"reason":  d.Reason,

@@ -1,5 +1,5 @@
 /*
-Jidar SDK - Fiber Middleware
+argos SDK - Fiber Middleware
 
 Provides middleware for Fiber web framework.
 */
@@ -8,7 +8,7 @@ package middleware
 import (
 	"strings"
 
-	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/argos-sdk/argos-go/argos"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -21,12 +21,12 @@ type FiberConfig struct {
 }
 
 // Fiber returns a Fiber middleware handler.
-func Fiber(client *argus.Client, config *FiberConfig) fiber.Handler {
+func Fiber(client *argos.Client, config *FiberConfig) fiber.Handler {
 	if config == nil {
 		config = &FiberConfig{
 			Mode:           "async",
 			IncludeHeaders: true,
-			ExcludePaths:   []string{"/health", "/metrics"},
+			ExcludePaths:   DefaultExcludePaths,
 			IdentityHeader: "X-User-ID",
 		}
 	}
@@ -37,42 +37,44 @@ func Fiber(client *argus.Client, config *FiberConfig) fiber.Handler {
 			return c.Next()
 		}
 
-		// Check if IP or user is blocked (fail-fast)
-		clientIP := getClientIPFromFiber(c)
-		userID := getUserIDFromFiber(c, config)
-		if client != nil {
-			if userID != "anonymous" {
-				status, err := client.CheckAccess(clientIP, userID)
-				if err == nil && status.Blocked {
-					c.Set("X-Jidar-Verdict", "block")
-					c.Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
-					reason := status.BlockReason
-					if reason == "" {
-						reason = "Access blocked by Jidar"
-					}
-					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-						"error":  "blocked",
-						"reason": reason,
-					})
-				}
-			} else {
-				blocked, reason, err := client.IsBlocked(clientIP)
-				if err == nil && blocked {
-					c.Set("X-Jidar-Verdict", "block")
-					c.Set("X-Jidar-Reason", "ip_blocked:"+reason)
-					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
-						"error":  "blocked",
-						"reason": "IP blocked by Jidar: " + reason,
-					})
+		clientIP := c.IP()
+		if forwarded := c.Get("X-Forwarded-For"); forwarded != "" {
+			clientIP = strings.TrimSpace(strings.Split(forwarded, ",")[0])
+		}
+		
+		userID := c.Get(config.IdentityHeader)
+		if userID == "" {
+			for _, h := range []string{"X-User-ID", "X-Auth-User-ID", "Remote-User"} {
+				if userID = c.Get(h); userID != "" {
+					break
 				}
 			}
 		}
+		if userID == "" {
+			userID = "anonymous"
+		}
 
+		// Fail-fast block check
+		status, err := client.CheckAccess(clientIP, userID)
+		if err == nil && status.Blocked {
+			reason := "Access blocked by security policy"
+			if status.BlockReason != "" {
+				reason = status.BlockReason
+			}
+			c.Set("X-Argos-Verdict", "BLOCK")
+			c.Set("X-Argos-Reason", reason)
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error":  "blocked",
+				"reason": reason,
+			})
+		}
+
+		// Build payload
 		payload := map[string]interface{}{
 			"event_type": c.Method(),
 			"path":       c.Path(),
 			"query":      string(c.Request().URI().QueryString()),
-			"user_id":    getUserIDFromFiber(c, config),
+			"user_id":    userID,
 			"ip_address": clientIP,
 			"user_agent": c.Get("User-Agent"),
 			"status":     "success",
@@ -86,101 +88,35 @@ func Fiber(client *argus.Client, config *FiberConfig) fiber.Handler {
 			payload["headers"] = headers
 		}
 
-		if config.Mode == "sync" {
-			event, err := client.Ingest(payload, map[string]string{"source": "middleware-fiber-sync"})
-			if err == nil {
-				c.Locals("argus_event", event)
+		metadata := map[string]string{"source": "middleware-fiber-" + normalizeMode(config.Mode)}
 
+		if config.Mode == "sync" {
+			event, err := client.Ingest(payload, metadata)
+			if err == nil && event != nil {
 				if event.Signal == "BLOCK" || event.Signal == "block" {
 					reason := "Request blocked by security policy"
 					if event.Decision != nil {
 						reason = event.Decision.Reason
 					}
-					c.Set("X-Jidar-Verdict", "BLOCK")
-					c.Set("X-Jidar-Reason", reason)
+					c.Set("X-Argos-Verdict", "BLOCK")
+					c.Set("X-Argos-Reason", reason)
 					return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 						"error":  "blocked",
 						"reason": reason,
 					})
 				}
-
-				c.Set("X-Jidar-Verdict", event.Signal)
+				c.Locals("argos_event", event)
+				c.Set("X-Argos-Verdict", event.Signal)
 				if event.Decision != nil {
-					c.Set("X-Jidar-Reason", event.Decision.Reason)
+					c.Set("X-Argos-Reason", event.Decision.Reason)
 				}
 			}
 		} else {
-			client.QueueEvent(payload, map[string]string{"source": "middleware-fiber-async"})
-			c.Set("X-Jidar-Verdict", "allow")
-			c.Set("X-Jidar-Reason", "async_pending")
+			client.QueueEvent(payload, metadata)
+			c.Set("X-Argos-Verdict", "allow")
+			c.Set("X-Argos-Reason", "async_pending")
 		}
 
-		err := c.Next()
-
-		// Add response headers from locals
-		if eventVal := c.Locals("argus_event"); eventVal != nil {
-			if event, ok := eventVal.(*argus.Event); ok {
-				c.Set("X-Jidar-Verdict", event.Signal)
-				if event.Decision != nil {
-					c.Set("X-Jidar-Reason", event.Decision.Reason)
-				}
-			}
-		}
-
-		return err
+		return c.Next()
 	}
-}
-
-func getClientIPFromFiber(c *fiber.Ctx) string {
-	// Check X-Forwarded-For header
-	if forwarded := c.Get("X-Forwarded-For"); forwarded != "" {
-		parts := splitCommaSeparated(forwarded)
-		if len(parts) > 0 {
-			return parts[0]
-		}
-	}
-
-	// Check X-Real-IP header
-	if realIP := c.Get("X-Real-IP"); realIP != "" {
-		return realIP
-	}
-
-	// Get from context
-	ip := c.IP()
-	if ip != "" {
-		return ip
-	}
-
-	return "unknown"
-}
-
-func getUserIDFromFiber(c *fiber.Ctx, config *FiberConfig) string {
-	headerName := config.IdentityHeader
-	if headerName == "" {
-		headerName = "X-User-ID"
-	}
-
-	if userID := c.Get(headerName); userID != "" {
-		return userID
-	}
-
-	// Check common auth headers
-	for _, h := range []string{"X-User-ID", "X-Auth-User-ID", "Remote-User"} {
-		if userID := c.Get(h); userID != "" {
-			return userID
-		}
-	}
-
-	return "anonymous"
-}
-
-func splitCommaSeparated(s string) []string {
-	var result []string
-	for _, part := range strings.Split(s, ",") {
-		trimmed := strings.TrimSpace(part)
-		if trimmed != "" {
-			result = append(result, trimmed)
-		}
-	}
-	return result
 }

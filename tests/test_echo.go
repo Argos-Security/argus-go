@@ -5,20 +5,21 @@ import (
 	"log"
 	"os"
 
-	"github.com/Jidar0x0/argus-go/argus"
-	"github.com/Jidar0x0/argus-go/middleware"
+	"github.com/argos-sdk/argos-go/argos"
+	"github.com/argos-sdk/argos-go/argos/models"
+	"github.com/argos-sdk/argos-go/middleware"
 	"github.com/labstack/echo/v4"
 )
 
 func main() {
-	apiKey := os.Getenv("JIDAR_API_KEY")
+	apiKey := os.Getenv("ARGOS_API_KEY")
 	if apiKey == "" {
-		log.Fatal("Please set JIDAR_API_KEY environment variable")
+		log.Fatal("Please set ARGOS_API_KEY environment variable")
 	}
 
-	client, err := argus.NewClient(
+	client, err := argos.NewClient(
 		apiKey,
-		argus.WithBaseURL("http://localhost:7656"),
+		argos.WithBaseURL("http://argos-api.tachynoix.net"),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -40,14 +41,14 @@ func main() {
 
 	e.GET("/", func(c echo.Context) error {
 		return c.JSON(200, map[string]interface{}{
-			"message":    "Echo server with Argus middleware",
+			"message":    "Echo server with argos middleware",
 			"client_ip":  c.RealIP(),
 			"user_agent": c.Request().UserAgent(),
 		})
 	})
 
 	e.GET("/protected", func(c echo.Context) error {
-		if decision, ok := c.Get("argus_decision").(*argus.Decision); ok {
+		if decision, ok := c.Get("argos_decision").(*models.Decision); ok {
 			return c.JSON(200, map[string]interface{}{
 				"message":   "Protected endpoint",
 				"verdict":   decision.Verdict,
@@ -62,7 +63,7 @@ func main() {
 	fmt.Println("Endpoints:")
 	fmt.Println("  GET  /health        - Health check")
 	fmt.Println("  GET  /              - Public endpoint")
-	fmt.Println("  GET  /protected     - Protected with Argus")
+	fmt.Println("  GET  /protected     - Protected with argos")
 
 	e.Start(":8890")
 }

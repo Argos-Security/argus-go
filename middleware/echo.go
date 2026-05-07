@@ -1,14 +1,12 @@
 /*
-Jidar SDK - Echo Middleware
+argos SDK - Echo Middleware
 
 Provides middleware for Echo web framework.
 */
 package middleware
 
 import (
-	"strings"
-
-	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/argos-sdk/argos-go/argos"
 	"github.com/labstack/echo/v4"
 )
 
@@ -21,12 +19,12 @@ type EchoMiddlewareConfig struct {
 }
 
 // Echo returns an Echo middleware handler
-func Echo(client *argus.Client, config *EchoMiddlewareConfig) echo.MiddlewareFunc {
+func Echo(client *argos.Client, config *EchoMiddlewareConfig) echo.MiddlewareFunc {
 	if config == nil {
 		config = &EchoMiddlewareConfig{
 			Mode:           "async",
 			IncludeHeaders: true,
-			ExcludePaths:   defaultGinExcludePaths,
+			ExcludePaths:   DefaultExcludePaths,
 			IdentityHeader: "X-User-ID",
 		}
 	}
@@ -38,137 +36,60 @@ func Echo(client *argus.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 				return next(c)
 			}
 
-			// Check if IP or user is blocked (fail-fast)
-			clientIP := getClientIPEcho(c)
-			userID := getUserIDEcho(c, config)
-			if client != nil {
-				if userID != "anonymous" {
-					status, err := client.CheckAccess(clientIP, userID)
-					if err == nil && status.Blocked {
-						c.Response().Header().Set("X-Jidar-Verdict", "block")
-						c.Response().Header().Set("X-Jidar-Reason", "blocked:"+status.BlockReason)
-						reason := status.BlockReason
-						if reason == "" {
-							reason = "Access blocked by Jidar"
+			clientIP := client.ExtractClientIP(c.Request())
+			userID := client.ExtractUserID(c.Request(), config.IdentityHeader)
+
+			// Fail-fast block check
+			status, err := client.CheckAccess(clientIP, userID)
+			if err == nil && status.Blocked {
+				reason := "Access blocked by security policy"
+				if status.BlockReason != "" {
+					reason = status.BlockReason
+				}
+				c.Response().Header().Set("X-Argos-Verdict", "BLOCK")
+				c.Response().Header().Set("X-Argos-Reason", reason)
+				return c.JSON(403, map[string]string{
+					"error":  "blocked",
+					"reason": reason,
+				})
+			}
+
+			// Build payload
+			payload := client.BuildEventPayload(c.Request(), userID, clientIP)
+			if config.IncludeHeaders {
+				payload["headers"] = headerToMap(c.Request().Header)
+			}
+
+			metadata := map[string]string{"source": "middleware-echo-" + normalizeMode(config.Mode)}
+
+			if config.Mode == "sync" {
+				event, err := client.Ingest(payload, metadata)
+				if err == nil && event != nil {
+					if event.Signal == "BLOCK" || event.Signal == "block" {
+						reason := "Request blocked by security policy"
+						if event.Decision != nil {
+							reason = event.Decision.Reason
 						}
+						c.Response().Header().Set("X-Argos-Verdict", "BLOCK")
+						c.Response().Header().Set("X-Argos-Reason", reason)
 						return c.JSON(403, map[string]string{
 							"error":  "blocked",
 							"reason": reason,
 						})
 					}
-				} else {
-					blocked, reason, err := client.IsBlocked(clientIP)
-					if err == nil && blocked {
-						c.Response().Header().Set("X-Jidar-Verdict", "block")
-						c.Response().Header().Set("X-Jidar-Reason", "ip_blocked:"+reason)
-						return c.JSON(403, map[string]string{
-							"error":  "blocked",
-							"reason": "IP blocked by Jidar: " + reason,
-						})
-					}
-				}
-			}
-
-			payload := map[string]interface{}{
-				"event_type": c.Request().Method,
-				"path":       c.Request().URL.Path,
-				"query":      c.Request().URL.RawQuery,
-				"user_id":    getUserIDEcho(c, config),
-				"ip_address": clientIP,
-				"user_agent": c.Request().UserAgent(),
-				"status":     "success",
-			}
-
-			if config.IncludeHeaders {
-				payload["headers"] = headerToMapEcho(c.Request().Header)
-			}
-
-			if config.Mode == "sync" {
-				event, err := client.Ingest(payload, map[string]string{"source": "middleware-echo-sync"})
-				if err != nil {
-					return next(c)
-				}
-
-				c.Set("argus_event", event)
-
-				if event.Signal == "BLOCK" || event.Signal == "block" {
-					reason := "Request blocked by security policy"
+					c.Set("argos_event", event)
+					c.Response().Header().Set("X-Argos-Verdict", event.Signal)
 					if event.Decision != nil {
-						reason = event.Decision.Reason
+						c.Response().Header().Set("X-Argos-Reason", event.Decision.Reason)
 					}
-					c.Response().Header().Set("X-Jidar-Verdict", "BLOCK")
-					c.Response().Header().Set("X-Jidar-Reason", reason)
-					return c.JSON(403, map[string]string{
-						"error":  "blocked",
-						"reason": reason,
-					})
 				}
 			} else {
-				client.QueueEvent(payload, map[string]string{"source": "middleware-echo-async"})
+				client.QueueEvent(payload, metadata)
+				c.Response().Header().Set("X-Argos-Verdict", "allow")
+				c.Response().Header().Set("X-Argos-Reason", "async_pending")
 			}
 
-			err := next(c)
-
-			// Add response headers
-			eventVal := c.Get("argus_event")
-			if eventVal != nil {
-				if event, ok := eventVal.(*argus.Event); ok {
-					c.Response().Header().Set("X-Jidar-Verdict", event.Signal)
-					if event.Decision != nil {
-						c.Response().Header().Set("X-Jidar-Reason", event.Decision.Reason)
-					}
-				}
-			} else if config.Mode == "async" {
-				c.Response().Header().Set("X-Jidar-Verdict", "allow")
-				c.Response().Header().Set("X-Jidar-Reason", "async_pending")
-			}
-
-			return err
+			return next(c)
 		}
 	}
-}
-
-func getClientIPEcho(c echo.Context) string {
-	// Check X-Forwarded-For header
-	if forwarded := c.Request().Header.Get("X-Forwarded-For"); forwarded != "" {
-		parts := strings.Split(forwarded, ",")
-		if len(parts) > 0 {
-			return strings.TrimSpace(parts[0])
-		}
-	}
-
-	// Check X-Real-IP header
-	if realIP := c.Request().Header.Get("X-Real-IP"); realIP != "" {
-		return realIP
-	}
-
-	ip := c.RealIP()
-	if ip != "" {
-		return ip
-	}
-
-	return "unknown"
-}
-
-func getUserIDEcho(c echo.Context, config *EchoMiddlewareConfig) string {
-	headerName := config.IdentityHeader
-	if headerName == "" {
-		headerName = "X-User-ID"
-	}
-
-	if userID := c.Request().Header.Get(headerName); userID != "" {
-		return userID
-	}
-
-	return "anonymous"
-}
-
-func headerToMapEcho(h map[string][]string) map[string]string {
-	result := make(map[string]string)
-	for k, v := range h {
-		if len(v) > 0 {
-			result[k] = v[0]
-		}
-	}
-	return result
 }

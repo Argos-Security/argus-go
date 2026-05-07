@@ -8,20 +8,21 @@ import (
 	"log"
 	"os"
 
-	"github.com/Jidar0x0/argus-go/argus"
-	"github.com/Jidar0x0/argus-go/middleware"
+	"github.com/argos-sdk/argos-go/argos"
+	"github.com/argos-sdk/argos-go/argos/models"
+	"github.com/argos-sdk/argos-go/middleware"
 	"github.com/gofiber/fiber/v2"
 )
 
 func main() {
-	apiKey := os.Getenv("JIDAR_API_KEY")
+	apiKey := os.Getenv("ARGOS_API_KEY")
 	if apiKey == "" {
-		log.Fatal("Please set JIDAR_API_KEY environment variable")
+		log.Fatal("Please set ARGOS_API_KEY environment variable")
 	}
 
-	client, err := argus.NewClient(
+	client, err := argos.NewClient(
 		apiKey,
-		argus.WithBaseURL("http://localhost:7656"),
+		argos.WithBaseURL("http://argos-api.tachynoix.net"),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
@@ -43,14 +44,14 @@ func main() {
 
 	app.Get("/", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
-			"message":    "Fiber server with Argus middleware",
+			"message":    "Fiber server with argos middleware",
 			"client_ip":  c.IP(),
 			"user_agent": c.Get("User-Agent"),
 		})
 	})
 
 	app.Get("/protected", func(c *fiber.Ctx) error {
-		if decision, ok := c.Locals("argus_decision").(*argus.Decision); ok {
+		if decision, ok := c.Locals("argos_decision").(*models.Decision); ok {
 			return c.JSON(fiber.Map{
 				"message":   "Protected endpoint",
 				"verdict":   decision.Verdict,
@@ -65,7 +66,7 @@ func main() {
 	fmt.Println("Endpoints:")
 	fmt.Println("  GET  /health        - Health check")
 	fmt.Println("  GET  /              - Public endpoint")
-	fmt.Println("  GET  /protected     - Protected with Argus")
+	fmt.Println("  GET  /protected     - Protected with argos")
 
 	log.Fatal(app.Listen(":8892"))
 }

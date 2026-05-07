@@ -1,17 +1,17 @@
 /*
-Jidar SDK - Middleware
+argos SDK - Middleware
 
-Package middleware provides framework-specific middleware for Jidar security.
+Package middleware provides framework-specific middleware for argos security.
 
 Usage:
 
 	import (
-		"github.com/Jidar0x0/argus-go/argus"
-		"github.com/Jidar0x0/argus-go/argus/middleware"
+		"github.com/argos-sdk/argos-go/argos"
+		"github.com/argos-sdk/argos-go/middleware"
 	)
 
 	// Create client
-	client, _ := argus.NewClient("argus_env_...")
+	client, _ := argos.NewClient("api_key")
 
 	// Gin
 	r := gin.Default()

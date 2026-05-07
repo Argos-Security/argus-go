@@ -1,11 +1,10 @@
-module github.com/Jidar0x0/argus-go
+module github.com/argos-sdk/argos-go
 
 go 1.21
 
 require (
 	github.com/gin-gonic/gin v1.9.1
-	github.com/go-chi/chi/v5 v5.0.10
-	github.com/gofiber/fiber/v2 v2.52.12
+	github.com/gofiber/fiber/v2 v2.52.0
 	github.com/labstack/echo/v4 v4.11.4
 )
 

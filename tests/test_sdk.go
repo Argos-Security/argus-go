@@ -7,15 +7,15 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Jidar0x0/argus-go/argus"
+	"github.com/argos-sdk/argos-go/argos"
 )
 
 func main() {
 	// Create client
-	client, err := argus.NewClient(
-		"jidar_env_d25a92903960894f98cb94a1f535ab372b2ec44371900f73938b740c56ecd55e",
-		argus.WithBaseURL("http://localhost:7656"),
-		argus.WithMaxRetries(3),
+	client, err := argos.NewClient(
+		"ARGOS_env_d25a92903960894f98cb94a1f535ab372b2ec44371900f73938b740c56ecd55e",
+		argos.WithBaseURL("http://localhost:7656"),
+		argos.WithMaxRetries(3),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
