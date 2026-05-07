@@ -21,7 +21,7 @@
 ## 📦 Installation
 
 ```bash
-go get gitlab.com/argossecops/argos-go@v1.1.0
+go get gitlab.com/argossecops/argos-go@v1.2.0
 ```
 ```
 
