@@ -5,7 +5,11 @@ Package utils provides utility functions for the argos SDK.
 */
 package utils
 
-import "fmt"
+import (
+	"fmt"
+
+	"gitlab.com/argossecops/argos-go/argos/validation"
+)
 
 // ArgosError is the base error type
 type ArgosError struct {
@@ -95,13 +99,57 @@ func NewArgosCircuitOpenError(message string) *ArgosCircuitOpenError {
 // ArgosValidationError represents validation errors
 type ArgosValidationError struct {
 	Message string
+	Errors  []ValidationFieldError
 }
 
 func (e *ArgosValidationError) Error() string {
-	return e.Message
+	if e == nil {
+		return ""
+	}
+	if len(e.Errors) == 0 {
+		return e.Message
+	}
+	return fmt.Sprintf("validation failed (%d errors)", len(e.Errors))
 }
 
-// NewArgosValidationError creates a new validation error
+func (e *ArgosValidationError) HasErrors() bool {
+	return len(e.Errors) > 0
+}
+
 func NewArgosValidationError(message string) *ArgosValidationError {
 	return &ArgosValidationError{Message: message}
+}
+
+func NewArgosValidationErrorFromValidation(validationErr *validation.ValidationError) *ArgosValidationError {
+	if validationErr == nil {
+		return &ArgosValidationError{Message: "validation failed"}
+	}
+	errors := make([]ValidationFieldError, len(validationErr.Errors))
+	for i, e := range validationErr.Errors {
+		errors[i] = ValidationFieldError{Field: e.Field, Message: e.Message}
+	}
+	return &ArgosValidationError{
+		Message: validationErr.Message,
+		Errors:  errors,
+	}
+}
+
+type ValidationFieldError struct {
+	Field   string
+	Message string
+}
+
+func (e *ArgosValidationError) ToMap() map[string]interface{} {
+	m := make(map[string]interface{})
+	m["code"] = "VALIDATION_ERROR"
+	m["message"] = e.Message
+	var errList []map[string]string
+	for _, err := range e.Errors {
+		errList = append(errList, map[string]string{
+			"field":   err.Field,
+			"message": err.Message,
+		})
+	}
+	m["errors"] = errList
+	return m
 }

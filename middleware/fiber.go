@@ -7,6 +7,7 @@ package middleware
 
 import (
 	"strings"
+	"time"
 
 	"gitlab.com/argossecops/argos-go/argos"
 	"github.com/gofiber/fiber/v2"
@@ -70,22 +71,37 @@ func Fiber(client *argos.Client, config *FiberConfig) fiber.Handler {
 		}
 
 		// Build payload
-		payload := map[string]interface{}{
-			"event_type": c.Method(),
-			"path":       c.Path(),
-			"query":      string(c.Request().URI().QueryString()),
-			"user_id":    userID,
-			"ip_address": clientIP,
-			"user_agent": c.Get("User-Agent"),
-			"status":     "success",
+		event := map[string]interface{}{
+			"type":      "http_request",
+			"method":    c.Method(),
+			"path":      c.Path(),
+			"timestamp": time.Now().Format(time.RFC3339),
 		}
 
-		if config.IncludeHeaders {
-			headers := make(map[string]string)
-			c.Request().Header.VisitAll(func(key, value []byte) {
-				headers[string(key)] = string(value)
-			})
-			payload["headers"] = headers
+		headers := make(map[string]string)
+		c.Request().Header.VisitAll(func(key, value []byte) {
+			headers[string(key)] = string(value)
+		})
+
+		query := make(map[string]string)
+		c.Context().QueryArgs().VisitAll(func(key, value []byte) {
+			query[string(key)] = string(value)
+		})
+
+		payload := map[string]interface{}{
+			"event": event,
+			"actor": map[string]interface{}{
+				"user_id": userID,
+				"ip":      clientIP,
+				"ua":      c.Get("User-Agent"),
+			},
+			"data": map[string]interface{}{
+				"headers":        headers,
+				"query":          query,
+				"body":           string(c.Body()),
+				"content_length": int64(len(c.Body())),
+				"is_ajax":        c.XHR() || strings.Contains(c.Get("Accept"), "application/json"),
+			},
 		}
 
 		metadata := map[string]string{"source": "middleware-fiber-" + normalizeMode(config.Mode)}

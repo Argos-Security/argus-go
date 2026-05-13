@@ -26,6 +26,7 @@ import (
 	"gitlab.com/argossecops/argos-go/argos/core"
 	"gitlab.com/argossecops/argos-go/argos/models"
 	"gitlab.com/argossecops/argos-go/argos/utils"
+	"gitlab.com/argossecops/argos-go/argos/validation"
 )
 
 // Default configuration values
@@ -38,7 +39,15 @@ const (
 	DefaultCircuitBreakerThreshold = 5
 	DefaultCircuitBreakerTimeout   = 60 * time.Second
 	DefaultQueueSize               = 1000
+	DefaultFlushInterval           = 5 * time.Second
+	DefaultBlockCacheTTL           = 60 * time.Second
 )
+
+type cacheEntry struct {
+	blocked   bool
+	reason    string
+	expiresAt time.Time
+}
 
 // RetryStrategy defines how to calculate retry delays
 type RetryStrategy core.RetryStrategy
@@ -68,6 +77,7 @@ type Config struct {
 	TrustedProxies          []string     // Trusted proxy CIDR ranges
 	EnvironmentID           string        // Organization's environment ID
 	FlushInterval           time.Duration // Interval for auto-flushing queued events
+	BlockCacheTTL           time.Duration // TTL for local blocklist cache (default 60s)
 }
 
 // Option configures the client
@@ -84,6 +94,8 @@ type Client struct {
 	queueMu        sync.Mutex
 	stopChan       chan struct{}
 	flushInterval  time.Duration
+	blockCache     map[string]cacheEntry
+	cacheMu        sync.RWMutex
 }
 
 type queueItem struct {
@@ -109,8 +121,10 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 		CircuitBreakerThreshold: DefaultCircuitBreakerThreshold,
 		CircuitBreakerTimeout:  DefaultCircuitBreakerTimeout,
 		QueueSize:              DefaultQueueSize,
+		FlushInterval:          DefaultFlushInterval,
 		AutoBlockOnBlock:       false,
 		AutoBlockTTL:           1 * time.Hour,
+		BlockCacheTTL:          DefaultBlockCacheTTL,
 	}
 
 	for _, opt := range opts {
@@ -143,6 +157,7 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 		retryCalculator: retryCalculator,
 		stopChan:        make(chan struct{}),
 		flushInterval:   cfg.FlushInterval,
+		blockCache:      make(map[string]cacheEntry),
 	}
 
 	if client.flushInterval > 0 {
@@ -240,7 +255,6 @@ func (c *Client) Initialize() error {
 
 	respBody, err := c.request("GET", "/api/v1/me", nil)
 	if err != nil {
-		fmt.Printf("[argos] Environment auto-detection failed: %v\n", err)
 		return nil // Don't fail initialization if auto-detection fails
 	}
 
@@ -251,18 +265,28 @@ func (c *Client) Initialize() error {
 		c.mu.Lock()
 		c.config.EnvironmentID = data.EnvironmentID
 		c.mu.Unlock()
-		fmt.Printf("[argos] Auto-detected environment ID: %s\n", data.EnvironmentID)
 	}
 
 	return nil
 }
 
 func (c *Client) getHeaders() map[string]string {
-	return map[string]string{
-		"Content-Type": "application/json",
-		"X-API-Key":   c.config.APIKey,
-		"User-Agent":   "argos-Go-SDK/1.0.0",
+	headers := map[string]string{
+		"Content-Type":           "application/json",
+		"X-API-Key":              c.config.APIKey,
+		"User-Agent":             "argos-Go-SDK/1.0.0",
+		"X-Argos-Schema-Version": "2",
 	}
+
+	c.mu.RLock()
+	envID := c.config.EnvironmentID
+	c.mu.RUnlock()
+
+	if envID != "" {
+		headers["X-Environment-ID"] = envID
+	}
+
+	return headers
 }
 
 func (c *Client) sleep(d time.Duration) {
@@ -274,19 +298,24 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 		return nil, utils.NewArgosCircuitOpenError("Circuit breaker is open. Too many recent failures.")
 	}
 
-	var requestBody io.Reader
+	var bodyBytes []byte
 	if body != nil {
-		jsonBody, err := json.Marshal(body)
+		var err error
+		bodyBytes, err = json.Marshal(body)
 		if err != nil {
 			return nil, fmt.Errorf("failed to marshal request body: %w", err)
 		}
-		requestBody = bytes.NewReader(jsonBody)
 	}
 
 	url := c.config.BaseURL + endpoint
 	var lastErr error
 
 	for attempt := 0; attempt <= c.config.MaxRetries; attempt++ {
+		var requestBody io.Reader
+		if bodyBytes != nil {
+			requestBody = bytes.NewReader(bodyBytes)
+		}
+
 		req, err := http.NewRequest(method, url, requestBody)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create request: %w", err)
@@ -307,7 +336,6 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 
 			if attempt < c.config.MaxRetries {
 				delay := c.retryCalculator.CalculateDelay(attempt + 1)
-				fmt.Printf("[argos] Request failed, retrying in %v\n", delay)
 				c.sleep(delay)
 				continue
 			}
@@ -364,7 +392,6 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 			}
 			if attempt < c.config.MaxRetries {
 				delay := c.retryCalculator.CalculateDelay(attempt + 1)
-				fmt.Printf("[argos] Server error, retrying in %v\n", delay)
 				c.sleep(delay)
 				continue
 			}
@@ -384,23 +411,19 @@ func (c *Client) request(method, endpoint string, body interface{}) ([]byte, err
 
 // Ingest sends a single event to the argos API
 func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]string) (*models.Event, error) {
-	fmt.Printf("[argos] Ingest: sending event type=%v, path=%v, user_id=%v, ip=%v\n",
-		payload["event_type"], payload["path"], payload["user_id"], payload["ip_address"])
-
 	c.mu.RLock()
 	envID := c.config.EnvironmentID
 	c.mu.RUnlock()
 
 	normalizedMetadata := c.normalizeMetadata(payload, metadata)
-	
+
+	if err := c.validateEvent(normalizedMetadata); err != nil {
+		return nil, err
+	}
+
 	data := map[string]interface{}{
-		"payload": payload,
-	}
-	if len(normalizedMetadata) > 0 {
-		data["metadata"] = normalizedMetadata
-	}
-	if envID != "" {
-		data["environment_id"] = envID
+		"payload":  payload,
+		"metadata": normalizedMetadata,
 	}
 
 	respBody, err := c.request("POST", "/api/v1/ingest", data)
@@ -408,44 +431,60 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 		return nil, err
 	}
 
-	var response struct {
-		EventID      string  `json:"event_id"`
-		Verdict      string  `json:"verdict"`
-		Reason       string  `json:"reason"`
-		AnomalyScore float64 `json:"anomaly_score"`
-	}
-	if err := json.Unmarshal(respBody, &response); err != nil {
+	var respMap map[string]interface{}
+	if err := json.Unmarshal(respBody, &respMap); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
 	}
 
-	fmt.Printf("[argos] Ingest response: event_id=%s, verdict=%s, reason=%s\n",
-		response.EventID, response.Verdict, response.Reason)
-
-	event := &models.Event{
-		ID:       response.EventID,
-		EventID:  response.EventID,
-		Signal:   response.Verdict,
-		Payload:  payload,
-		Decision: &models.Decision{Verdict: response.Verdict, Reason: response.Reason},
+	id := ""
+	if v, ok := respMap["id"].(string); ok {
+		id = v
+	} else if v, ok := respMap["event_id"].(string); ok {
+		id = v
 	}
 
-	if response.AnomalyScore > 0 {
-		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", response.AnomalyScore, response.Reason)
+	verdict := ""
+	if v, ok := respMap["signal"].(string); ok {
+		verdict = v
+	} else if v, ok := respMap["verdict"].(string); ok {
+		verdict = v
+	}
+
+	reason := ""
+	if v, ok := respMap["reason"].(string); ok {
+		reason = v
+	} else if v, ok := respMap["recommended_action"].(string); ok {
+		reason = v
+	}
+
+	score := 0.0
+	if v, ok := respMap["anomaly_score"].(float64); ok {
+		score = v
+	} else if v, ok := respMap["confidence"].(float64); ok {
+		score = v
+	}
+
+	event := &models.Event{
+		ID:       id,
+		EventID:  id,
+		Signal:   verdict,
+		Payload:  payload,
+		Decision: &models.Decision{Verdict: verdict, Reason: reason},
+	}
+
+	if score > 0 {
+		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", score, reason)
 	}
 
 	// Auto-block IP if verdict is BLOCK and auto-block is enabled
-	if c.config.AutoBlockOnBlock && response.Verdict == "BLOCK" {
+	if c.config.AutoBlockOnBlock && (verdict == "BLOCK" || verdict == "block") {
 		if clientIP, ok := normalizedMetadata["client_ip"]; ok && clientIP != "" {
 			if envID == "" {
 				envID, _ = normalizedMetadata["env_id"]
 			}
 			if envID != "" {
 				go func(ip, envID string) {
-					if _, err := c.BlockIP(ip, envID, "auto_blocked: ML verdict"); err != nil {
-						fmt.Printf("[argos] Auto-block failed for IP %s: %v\n", ip, err)
-					} else {
-						fmt.Printf("[argos] Auto-blocked IP %s after BLOCK verdict\n", ip)
-					}
+					c.BlockIP(ip, envID, "auto_blocked: ML verdict")
 				}(clientIP, envID)
 			}
 		}
@@ -463,12 +502,15 @@ func (c *Client) normalizeMetadata(payload map[string]interface{}, metadata map[
 	}
 
 	// Normalize IP
-	if m["client_ip"] == "" && m["ipAddress"] != "" {
-		m["client_ip"] = m["ipAddress"]
-	}
-	if m["client_ip"] == "" && payload["ip_address"] != nil {
-		if ip, ok := payload["ip_address"].(string); ok {
+	if m["client_ip"] == "" {
+		if m["ipAddress"] != "" {
+			m["client_ip"] = m["ipAddress"]
+		} else if ip, ok := payload["ip_address"].(string); ok {
 			m["client_ip"] = ip
+		} else if actor, ok := payload["actor"].(map[string]interface{}); ok {
+			if ip, ok := actor["ip"].(string); ok {
+				m["client_ip"] = ip
+			}
 		}
 	}
 
@@ -481,7 +523,16 @@ func (c *Client) normalizeMetadata(payload map[string]interface{}, metadata map[
 
 	// Normalize external ID
 	if m["externalID"] == "" && m["external_id"] == "" {
-		if userID, ok := payload["user_id"].(string); ok && userID != "" {
+		userID := ""
+		if uid, ok := payload["user_id"].(string); ok && uid != "" {
+			userID = uid
+		} else if actor, ok := payload["actor"].(map[string]interface{}); ok {
+			if uid, ok := actor["user_id"].(string); ok {
+				userID = uid
+			}
+		}
+
+		if userID != "" {
 			m["externalID"] = userID
 		} else {
 			m["externalID"] = "anonymous"
@@ -491,10 +542,26 @@ func (c *Client) normalizeMetadata(payload map[string]interface{}, metadata map[
 	return m
 }
 
+func (c *Client) validateEvent(metadata map[string]string) error {
+	result := validation.ValidateMetadata(metadata)
+	if result.HasErrors() {
+		return utils.NewArgosValidationErrorFromValidation(result.ToValidationError())
+	}
+	return nil
+}
+
+func (c *Client) validateBatchEvents(payloads []map[string]interface{}, metadata []map[string]string) error {
+	for i := range payloads {
+		if err := c.validateEvent(metadata[i]); err != nil {
+			return fmt.Errorf("event %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // IngestBatch sends multiple events in a single request
 func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[string]string) ([]models.Event, error) {
 	c.mu.RLock()
-	envID := c.config.EnvironmentID
 	c.mu.RUnlock()
 
 	formattedMetadata := make([]map[string]string, len(payloads))
@@ -506,12 +573,20 @@ func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[s
 		formattedMetadata[i] = c.normalizeMetadata(payloads[i], m)
 	}
 
-	data := map[string]interface{}{
-		"payloads": payloads,
-		"metadata": formattedMetadata,
+	if err := c.validateBatchEvents(payloads, formattedMetadata); err != nil {
+		return nil, err
 	}
-	if envID != "" {
-		data["environment_id"] = envID
+
+	events := make([]map[string]interface{}, len(payloads))
+	for i := range payloads {
+		events[i] = map[string]interface{}{
+			"payload":  payloads[i],
+			"metadata": formattedMetadata[i],
+		}
+	}
+
+	data := map[string]interface{}{
+		"events": events,
 	}
 
 	respBody, err := c.request("POST", "/api/v1/ingest/batch", data)
@@ -519,41 +594,24 @@ func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[s
 		return nil, err
 	}
 
-	var responses []struct {
-		EventID      string  `json:"event_id"`
-		Verdict      string  `json:"verdict"`
-		Reason       string  `json:"reason"`
-		AnomalyScore float64 `json:"anomaly_score"`
+	var response struct {
+		EventIDs []string `json:"event_ids"`
+		Status   string   `json:"status"`
 	}
-	if err := json.Unmarshal(respBody, &responses); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal events: %w", err)
+	if err := json.Unmarshal(respBody, &response); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal batch response: %w", err)
 	}
 
-	events := make([]models.Event, len(responses))
-	for i, r := range responses {
-		events[i] = models.Event{
-			ID:       r.EventID,
-			EventID:  r.EventID,
-			Signal:   r.Verdict,
-			Decision: &models.Decision{Verdict: r.Verdict, Reason: r.Reason},
-		}
-
-		// Auto-block for batch items
-		if c.config.AutoBlockOnBlock && r.Verdict == "BLOCK" {
-			m := formattedMetadata[i]
-			if clientIP, ok := m["client_ip"]; ok && clientIP != "" {
-				eID := envID
-				if eID == "" {
-					eID, _ = m["env_id"]
-				}
-				if eID != "" {
-					go c.BlockIP(clientIP, eID, "auto_blocked: ML batch verdict")
-				}
-			}
+	result := make([]models.Event, len(response.EventIDs))
+	for i, id := range response.EventIDs {
+		result[i] = models.Event{
+			ID:      id,
+			EventID: id,
+			Signal:  "ACCEPTED",
 		}
 	}
 
-	return events, nil
+	return result, nil
 }
 
 // GetDecision gets the decision for an event
@@ -575,6 +633,11 @@ func (c *Client) GetDecision(eventID string) (*models.Decision, error) {
 func (c *Client) QueueEvent(payload map[string]interface{}, metadata map[string]string) {
 	fmt.Printf("[argos] QueueEvent: queuing event type=%v, path=%v, user_id=%v, ip=%v (queue size: %d)\n",
 		payload["event_type"], payload["path"], payload["user_id"], payload["ip_address"], len(c.eventQueue)+1)
+
+	normalizedMetadata := c.normalizeMetadata(payload, metadata)
+	if err := c.validateEvent(normalizedMetadata); err != nil {
+		fmt.Printf("[argos] QueueEvent: validation warning - %s\n", err)
+	}
 
 	c.queueMu.Lock()
 	defer c.queueMu.Unlock()
@@ -638,6 +701,14 @@ func (c *Client) HealthCheck() (map[string]interface{}, error) {
 
 // IsBlocked checks if an IP is blocked in argos
 func (c *Client) IsBlocked(ip string) (bool, string, error) {
+	cacheKey := "ip:" + ip
+	c.cacheMu.RLock()
+	if entry, ok := c.blockCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
+		c.cacheMu.RUnlock()
+		return entry.blocked, entry.reason, nil
+	}
+	c.cacheMu.RUnlock()
+
 	respBody, err := c.request("GET", "/api/v1/admin/blocklist/ip/check?ip="+ip, nil)
 	if err != nil {
 		return false, "", err
@@ -658,11 +729,27 @@ func (c *Client) IsBlocked(ip string) (bool, string, error) {
 		reason = r
 	}
 
+	c.cacheMu.Lock()
+	c.blockCache[cacheKey] = cacheEntry{
+		blocked:   blocked,
+		reason:    reason,
+		expiresAt: time.Now().Add(c.config.BlockCacheTTL),
+	}
+	c.cacheMu.Unlock()
+
 	return blocked, reason, nil
 }
 
 // IsUserBlocked checks if a user_id is blocked in argos
 func (c *Client) IsUserBlocked(userID string) (bool, string, error) {
+	cacheKey := "user:" + userID
+	c.cacheMu.RLock()
+	if entry, ok := c.blockCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
+		c.cacheMu.RUnlock()
+		return entry.blocked, entry.reason, nil
+	}
+	c.cacheMu.RUnlock()
+
 	respBody, err := c.request("GET", "/api/v1/admin/blocklist/user/check?user_id="+userID, nil)
 	if err != nil {
 		return false, "", err
@@ -682,6 +769,14 @@ func (c *Client) IsUserBlocked(userID string) (bool, string, error) {
 	if r, ok := result["reason"].(string); ok {
 		reason = r
 	}
+
+	c.cacheMu.Lock()
+	c.blockCache[cacheKey] = cacheEntry{
+		blocked:   blocked,
+		reason:    reason,
+		expiresAt: time.Now().Add(c.config.BlockCacheTTL),
+	}
+	c.cacheMu.Unlock()
 
 	return blocked, reason, nil
 }

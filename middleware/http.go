@@ -58,9 +58,6 @@ func HTTP(client *argos.Client, config *HTTPConfig) func(http.Handler) http.Hand
 
 			// Build payload
 			payload := client.BuildEventPayload(r, userID, clientIP)
-			if config.IncludeHeaders {
-				payload["headers"] = headerToMap(r.Header)
-			}
 
 			metadata := map[string]string{"source": "middleware-http-" + normalizeMode(config.Mode)}
 

@@ -56,9 +56,6 @@ func Echo(client *argos.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 
 			// Build payload
 			payload := client.BuildEventPayload(c.Request(), userID, clientIP)
-			if config.IncludeHeaders {
-				payload["headers"] = headerToMap(c.Request().Header)
-			}
 
 			metadata := map[string]string{"source": "middleware-echo-" + normalizeMode(config.Mode)}
 

@@ -1,9 +1,12 @@
 package argos
 
 import (
+	"bytes"
+	"io"
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // ExtractClientIP extracts the client's real IP address from the request.
@@ -89,14 +92,64 @@ func (c *Client) ExtractUserID(r *http.Request, customHeader string) string {
 
 // BuildEventPayload creates a standard event payload from an HTTP request.
 func (c *Client) BuildEventPayload(r *http.Request, userID, clientIP string) map[string]interface{} {
+	return c.BuildEventPayloadWithResources(r, userID, clientIP, "", nil)
+}
+
+// BuildEventPayloadWithResources creates a standard event payload with resource pattern and IDs.
+func (c *Client) BuildEventPayloadWithResources(r *http.Request, userID, clientIP, pattern string, resourceIDs map[string]string) map[string]interface{} {
+	headers := make(map[string]string)
+	for k, v := range r.Header {
+		if len(v) > 0 {
+			headers[k] = v[0]
+		}
+	}
+
+	query := make(map[string]string)
+	for k, v := range r.URL.Query() {
+		if len(v) > 0 {
+			query[k] = v[0]
+		}
+	}
+
+	isAjax := r.Header.Get("X-Requested-With") == "XMLHttpRequest" ||
+		strings.Contains(r.Header.Get("Accept"), "application/json")
+
+	// Read body if present
+	var body string
+	if r.Body != nil {
+		bodyBytes, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+		body = string(bodyBytes)
+	}
+
+	event := map[string]interface{}{
+		"type":      "http_request",
+		"method":    r.Method,
+		"path":      r.URL.Path,
+		"timestamp": time.Now().Format(time.RFC3339),
+	}
+	if pattern != "" {
+		event["pattern"] = pattern
+	}
+
 	payload := map[string]interface{}{
-		"event_type": r.Method,
-		"path":       r.URL.Path,
-		"query":      r.URL.RawQuery,
-		"user_id":    userID,
-		"ip_address": clientIP,
-		"user_agent": r.UserAgent(),
-		"status":     "success",
+		"event": event,
+		"actor": map[string]interface{}{
+			"user_id": userID,
+			"ip":      clientIP,
+			"ua":      r.UserAgent(),
+		},
+		"data": map[string]interface{}{
+			"headers":        headers,
+			"query":          query,
+			"body":           body,
+			"content_length": r.ContentLength,
+			"is_ajax":        isAjax,
+		},
+	}
+	
+	if resourceIDs != nil {
+		payload["actor"].(map[string]interface{})["resource_ids"] = resourceIDs
 	}
 
 	return payload

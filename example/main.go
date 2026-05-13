@@ -20,13 +20,17 @@ func main() {
 	// Create client
 	client, err := argos.NewClient(
 		"ARGOS_env_abe8c6e7542cf37b156cbca333c1d190f11bedd031e567aa0bbf091718d0526c",
-		argos.WithBaseURL("http://argos-api.tachynoix.net"),
 		argos.WithMaxRetries(3),
 	)
 	if err != nil {
 		log.Fatalf("Failed to create client: %v", err)
 	}
 	defer client.Close()
+
+	// Initialize client (auto-detects environment ID)
+	if err := client.Initialize(); err != nil {
+		log.Printf("Warning: Client initialization failed: %v", err)
+	}
 
 	// Health check
 	health, err := client.HealthCheck()
