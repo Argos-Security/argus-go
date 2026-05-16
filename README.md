@@ -23,7 +23,6 @@
 ```bash
 go get gitlab.com/argossecops/argos-go@v1.2.0
 ```
-```
 
 ---
 
@@ -108,6 +107,32 @@ func main() {
 | `WithMaxRetries(n)` | `3` | Number of retries with exponential backoff. |
 | `WithQueueSize(n)` | `1000` | Max events to buffer before dropping oldest. |
 | `WithAutoBlock(bool)` | `false` | Automatically block IPs that return a BLOCK verdict. |
+
+---
+
+## 🎮 Demo: Example server
+
+A complete Gin-based example lives in [`example/main.go`](example/main.go) showing all middleware features.
+
+### Run it
+
+```bash
+cd example
+ARGOS_API_KEY=your_key go run main.go
+```
+
+The server listens on `http://localhost:8080`. Try:
+
+```bash
+# Allowed
+curl http://localhost:8080/protected
+
+# Blocked — XSS payload
+curl -X POST http://localhost:8080/api/echo \
+  -H "Content-Type: application/json" \
+  -d '{"text": "<script>alert(\"xss\")</script>"}'
+# → HTTP 403 with X-Argos-Verdict: BLOCK
+```
 
 ---
 
