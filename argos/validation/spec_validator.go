@@ -28,6 +28,36 @@ type SpecValidator struct {
 	ttl         time.Duration
 }
 
+// IsLoaded reports whether the OpenAPI spec has been successfully fetched.
+func (v *SpecValidator) IsLoaded() bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.router != nil && v.spec != nil
+}
+
+// LastFetch returns the timestamp of the most recent successful spec fetch
+// (zero value when never fetched).
+func (v *SpecValidator) LastFetch() time.Time {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return v.lastFetch
+}
+
+// TTL returns the cache TTL for the spec.
+func (v *SpecValidator) TTL() time.Duration {
+	return v.ttl
+}
+
+// PathCount returns the number of distinct paths in the cached spec.
+func (v *SpecValidator) PathCount() int {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.spec == nil {
+		return 0
+	}
+	return len(v.spec.Paths.Map())
+}
+
 func NewSpecValidator(baseURL, apiKey string, client *http.Client) *SpecValidator {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}

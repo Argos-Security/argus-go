@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"time"
 
 	"gitlab.com/argossecops/argos-go/argos"
 	"gitlab.com/argossecops/argos-go/argos/models"
@@ -90,6 +91,43 @@ func main() {
 				"reason":  "no_decision",
 			})
 		}
+	})
+
+	// Argos admin: spec validator status
+	r.GET("/api/argos/spec-status", func(c *gin.Context) {
+		sv := client.SpecValidator()
+		var lastFetch string
+		if t := sv.LastFetch(); !t.IsZero() {
+			lastFetch = t.UTC().Format(time.RFC3339)
+		}
+		c.JSON(200, gin.H{
+			"loaded":      sv.IsLoaded(),
+			"last_fetch":  lastFetch,
+			"ttl_seconds": int(sv.TTL().Seconds()),
+			"path_count":  sv.PathCount(),
+		})
+	})
+
+	// Argos admin: run a manual spec validation
+	r.POST("/api/argos/validate", func(c *gin.Context) {
+		var body struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+			Body   string `json:"body"`
+		}
+		_ = c.BindJSON(&body)
+		if body.Method == "" {
+			body.Method = "GET"
+		}
+		if body.Path == "" {
+			body.Path = "/"
+		}
+		result, err := client.SpecValidator().Validate(body.Method, body.Path, nil, nil, []byte(body.Body))
+		if err != nil || result == nil {
+			c.JSON(200, gin.H{"skipped": true, "reason": "spec not loaded"})
+			return
+		}
+		c.JSON(200, result)
 	})
 
 	fmt.Println("Starting server on :8080...")

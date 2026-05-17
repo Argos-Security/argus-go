@@ -100,6 +100,13 @@ type Client struct {
 	specValidator  *validation.SpecValidator
 }
 
+// SpecValidator returns the OpenAPI spec validator used by this client.
+// Useful for exposing /api/argos/spec-status and /api/argos/validate
+// admin endpoints in demo apps.
+func (c *Client) SpecValidator() *validation.SpecValidator {
+	return c.specValidator
+}
+
 type queueItem struct {
 	Payload  map[string]interface{}
 	Metadata map[string]string
