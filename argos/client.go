@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -96,6 +97,7 @@ type Client struct {
 	flushInterval  time.Duration
 	blockCache     map[string]cacheEntry
 	cacheMu        sync.RWMutex
+	specValidator  *validation.SpecValidator
 }
 
 type queueItem struct {
@@ -159,6 +161,12 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 		flushInterval:   cfg.FlushInterval,
 		blockCache:      make(map[string]cacheEntry),
 	}
+
+	specVal := validation.NewSpecValidator(cfg.BaseURL, cfg.APIKey, cfg.HTTPClient)
+	if err := specVal.Initialize(); err != nil {
+		log.Printf("[Argos-SDK] Spec validator will retry/initialize on demands: %v", err)
+	}
+	client.specValidator = specVal
 
 	if client.flushInterval > 0 {
 		go client.backgroundWorker()
@@ -416,6 +424,7 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 	c.mu.RUnlock()
 
 	normalizedMetadata := c.normalizeMetadata(payload, metadata)
+	c.validateSpecLocally(payload, normalizedMetadata)
 
 	if err := c.validateEvent(normalizedMetadata); err != nil {
 		return nil, err
@@ -571,6 +580,7 @@ func (c *Client) IngestBatch(payloads []map[string]interface{}, metadata []map[s
 			m = metadata[i]
 		}
 		formattedMetadata[i] = c.normalizeMetadata(payloads[i], m)
+		c.validateSpecLocally(payloads[i], formattedMetadata[i])
 	}
 
 	if err := c.validateBatchEvents(payloads, formattedMetadata); err != nil {
@@ -921,4 +931,47 @@ func (c *Client) Close() error {
 // Backwards compatibility - legacy calculateDelay
 func (c *Client) calculateDelay(attempt int) time.Duration {
 	return c.retryCalculator.CalculateDelay(attempt)
+}
+
+func (c *Client) validateSpecLocally(payload map[string]interface{}, normalizedMetadata map[string]string) {
+	if c.specValidator == nil {
+		return
+	}
+
+	var method, path string
+	var body []byte
+	headers := make(http.Header)
+	query := make(map[string][]string)
+
+	if event, ok := payload["event"].(map[string]interface{}); ok {
+		method, _ = event["method"].(string)
+		path, _ = event["path"].(string)
+	}
+
+	if d, ok := payload["data"].(map[string]interface{}); ok {
+		if h, ok := d["headers"].(map[string]string); ok {
+			for k, v := range h {
+				headers.Set(k, v)
+			}
+		}
+		if q, ok := d["query"].(map[string]string); ok {
+			for k, v := range q {
+				query[k] = []string{v}
+			}
+		}
+		if b, ok := d["body"].(string); ok {
+			body = []byte(b)
+		}
+	}
+
+	if method != "" && path != "" {
+		if res, err := c.specValidator.Validate(method, path, headers, query, body); err == nil {
+			if resBytes, err := json.Marshal(res); err == nil {
+				normalizedMetadata["sdk_validation"] = string(resBytes)
+				log.Printf("[Argos-SDK] Event validated locally: valid=%t route_matched=%t", res.Valid, res.RouteMatched)
+			}
+		} else {
+			log.Printf("[Argos-SDK] Event local validation error: %v", err)
+		}
+	}
 }
