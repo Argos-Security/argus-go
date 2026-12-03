@@ -1,31 +1,37 @@
 name: Release
 
+# Tags are the release trigger for a Go module. Nothing publishes from a PR.
 on:
   push:
-    tags: [ 'v*' ]
+    tags: ["v*"]
 
-# Go modules has no central registry — tags themselves are the release.
-# This workflow just creates a GitHub Release and warms the Go module proxy
-# so `go get gitlab.com/argossecops/argos-go@<tag>` is instantly available.
+permissions:
+  contents: write
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
-      - name: go test ./...
-        run: go test ./...
+          go-version: "1.27"
+          cache-dependency-path: go.sum
+      - name: Verify module builds and tests pass at the tag
+        run: |
+          go vet ./...
+          go test ./...
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-      - name: Warm proxy.golang.org cache
-        run: |
-          MODULE=$(awk '/^module / {print $2}' go.mod)
-          curl -fsSL "https://proxy.golang.org/${MODULE}/@v/${GITHUB_REF_NAME}.info" || true
+          body: |
+            Go module: `github.com/Argos-Security/argus-go@${{ github.ref_name }}`
+
+            Install:
+
+                go get github.com/Argos-Security/argus-go@${{ github.ref_name }}
+
+            See CHANGELOG.md for details.
