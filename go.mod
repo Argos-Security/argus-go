@@ -5,7 +5,7 @@ go 1.25
 require (
 	github.com/getkin/kin-openapi v0.138.0
 	github.com/gin-gonic/gin v1.9.1
-	github.com/go-chi/chi/v5 v5.0.10
+	github.com/go-chi/chi/v5 v5.4.0
 	github.com/go-playground/validator/v10 v10.14.0
 	github.com/gofiber/fiber/v2 v2.52.0
 	github.com/labstack/echo/v4 v4.11.4
