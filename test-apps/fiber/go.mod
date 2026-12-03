@@ -3,8 +3,8 @@ module argos-test/fiber
 go 1.25
 
 require (
-	github.com/gofiber/fiber/v2 v2.52.0
 	github.com/Argos-Security/argus-go v0.0.0
+	github.com/gofiber/fiber/v2 v2.52.14
 )
 
 require (
