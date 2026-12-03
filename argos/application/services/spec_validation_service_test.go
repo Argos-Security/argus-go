@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // ─── Stub ports ────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ func miniSpec() []byte {
 		"info":    map[string]interface{}{"title": "test", "version": "1"},
 		"paths": map[string]interface{}{
 			"/api/todos": map[string]interface{}{
-				"get":  map[string]interface{}{"responses": map[string]interface{}{"200": map[string]interface{}{"description": "ok"}}},
+				"get": map[string]interface{}{"responses": map[string]interface{}{"200": map[string]interface{}{"description": "ok"}}},
 				"post": map[string]interface{}{
 					"requestBody": map[string]interface{}{
 						"content": map[string]interface{}{
@@ -153,9 +153,13 @@ func TestCache_RefreshesAfterTTL(t *testing.T) {
 	if src.Calls() != 1 {
 		t.Errorf("expected still 1 fetch, got %d", src.Calls())
 	}
-	// Jump past TTL → must refresh.
+	// Jump past TTL → refresh runs in the background, not on the caller.
 	clock.Advance(time.Hour)
 	_, _ = svc.Validate("GET", "/api/todos", nil, nil, nil)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && src.Calls() < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if src.Calls() != 2 {
 		t.Errorf("expected 2 fetches after TTL, got %d", src.Calls())
 	}

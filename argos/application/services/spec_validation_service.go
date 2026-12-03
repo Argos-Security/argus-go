@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos/domain/validation"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/domain/validation"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // SpecValidationService owns the cached OpenAPI document + delegates
@@ -18,10 +18,11 @@ type SpecValidationService struct {
 	diag   outbound.Diagnostics
 	ttl    time.Duration
 
-	mu        sync.RWMutex
-	spec      *validation.OpenApiSpec
-	validator validation.OpenApiValidator
-	lastFetch time.Time
+	mu         sync.RWMutex
+	spec       *validation.OpenApiSpec
+	validator  validation.OpenApiValidator
+	lastFetch  time.Time
+	refreshing bool
 }
 
 // NewSpecValidationService returns a service backed by the given outbound ports.
@@ -63,6 +64,9 @@ func (s *SpecValidationService) IsLoaded() bool {
 func (s *SpecValidationService) PathCount() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.spec == nil {
+		return 0
+	}
 	return s.spec.PathCount()
 }
 
@@ -83,6 +87,8 @@ func (s *SpecValidationService) Validate(
 	query map[string][]string,
 	body []byte,
 ) (*validation.SdkValidationResult, error) {
+	// Never wait on the network here: kick off at most one background refresh
+	// and validate against whatever is currently cached.
 	s.ensureFresh()
 	s.mu.RLock()
 	spec := s.spec
@@ -94,19 +100,29 @@ func (s *SpecValidationService) Validate(
 }
 
 func (s *SpecValidationService) ensureFresh() {
-	s.mu.RLock()
+	s.mu.Lock()
 	stale := s.spec == nil || s.clock.Now().Sub(s.lastFetch) > s.ttl
-	s.mu.RUnlock()
-	if !stale {
+	if !stale || s.refreshing {
+		s.mu.Unlock()
 		return
 	}
-	if err := s.fetchAndLoad(); err != nil {
-		s.diag.Warnf("Background spec refresh failed: %v", err)
-		// Push lastFetch forward so we don't hammer the gateway after failure.
-		s.mu.Lock()
-		s.lastFetch = s.clock.Now().Add(-s.ttl + 5*time.Minute)
-		s.mu.Unlock()
-	}
+	s.refreshing = true
+	s.mu.Unlock()
+
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.refreshing = false
+			s.mu.Unlock()
+		}()
+		if err := s.fetchAndLoad(); err != nil {
+			s.diag.Warnf("Background spec refresh failed: %v", err)
+			// Defer the next attempt for five minutes without blocking.
+			s.mu.Lock()
+			s.lastFetch = s.clock.Now().Add(-s.ttl + 5*time.Minute)
+			s.mu.Unlock()
+		}
+	}()
 }
 
 func (s *SpecValidationService) fetchAndLoad() error {

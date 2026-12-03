@@ -58,7 +58,6 @@ func (OpenApiValidator) Validate(
 	}
 
 	if err := openapi3filter.ValidateRequest(context.Background(), input); err != nil {
-		result.Valid = false
 		if reqErr, ok := err.(*openapi3filter.RequestError); ok {
 			if schemaErr, ok := reqErr.Err.(*openapi3.SchemaError); ok {
 				result.Violations = append(result.Violations, SdkValidationViolation{
@@ -67,11 +66,22 @@ func (OpenApiValidator) Validate(
 					Message:  schemaErr.Error(),
 					Severity: 50,
 				})
+			} else if reqErr.Parameter != nil {
+				typ, severity := "TYPE_MISMATCH", 30
+				if strings.Contains(strings.ToLower(reqErr.Err.Error()), "required") {
+					typ, severity = "MISSING_PARAM", 60
+				}
+				result.Violations = append(result.Violations, SdkValidationViolation{
+					Type:     typ,
+					Field:    reqErr.Parameter.Name,
+					Message:  reqErr.Error(),
+					Severity: severity,
+				})
 			} else {
 				result.Violations = append(result.Violations, SdkValidationViolation{
 					Type:     "INVALID_BODY",
 					Message:  reqErr.Error(),
-					Severity: 40,
+					Severity: 50,
 				})
 			}
 		} else if secErr, ok := err.(*openapi3filter.SecurityRequirementsError); ok {
@@ -86,6 +96,13 @@ func (OpenApiValidator) Validate(
 				Message:  err.Error(),
 				Severity: 30,
 			})
+		}
+	}
+	// Match the documented severity threshold: only violations >= 50 make the
+	// event invalid; TYPE_MISMATCH (30) is advisory.
+	for _, v := range result.Violations {
+		if v.Severity >= 50 {
+			result.Valid = false
 		}
 	}
 	return result, nil
