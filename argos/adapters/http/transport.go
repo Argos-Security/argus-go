@@ -13,19 +13,19 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos/domain/configuration"
-	"gitlab.com/argossecops/argos-go/argos/domain/errors"
-	"gitlab.com/argossecops/argos-go/argos/domain/resilience"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/domain/configuration"
+	"github.com/Argos-Security/argus-go/argos/domain/errors"
+	"github.com/Argos-Security/argus-go/argos/domain/resilience"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // HTTPTransport wraps net/http with retry + breaker + SDK headers.
 type HTTPTransport struct {
-	cfg       *configuration.Config
-	client    *stdHttp.Client
-	breaker   *resilience.CircuitBreaker
-	retry     *resilience.RetryCalculator
-	envID     func() string
+	cfg     *configuration.Config
+	client  *stdHttp.Client
+	breaker *resilience.CircuitBreaker
+	retry   *resilience.RetryCalculator
+	envID   func() string
 }
 
 func NewHTTPTransport(
@@ -134,7 +134,11 @@ func (t *HTTPTransport) Send(req outbound.TransportRequest) (*outbound.Transport
 func (t *HTTPTransport) applyHeaders(req *stdHttp.Request, extra map[string]string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-API-Key", t.cfg.APIKey)
-	req.Header.Set("User-Agent", "argos-Go-SDK/1.0.0")
+	ua := t.cfg.UserAgent
+	if ua == "" {
+		ua = "argos-Go-SDK/dev"
+	}
+	req.Header.Set("User-Agent", ua)
 	req.Header.Set("X-Argos-Schema-Version", "2")
 	if eid := t.envID(); eid != "" {
 		req.Header.Set("X-Environment-ID", eid)
