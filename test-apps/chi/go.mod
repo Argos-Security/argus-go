@@ -3,8 +3,8 @@ module argos-test/chi
 go 1.25
 
 require (
-	github.com/go-chi/chi/v5 v5.0.10
 	github.com/Argos-Security/argus-go v0.0.0
+	github.com/go-chi/chi/v5 v5.0.10
 )
 
 require (
@@ -26,7 +26,7 @@ require (
 	github.com/gorilla/mux v1.8.0 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.17.9 // indirect
+	github.com/klauspost/compress v1.18.7 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.4 // indirect
 	github.com/labstack/echo/v4 v4.11.4 // indirect
 	github.com/labstack/gommon v0.4.2 // indirect
