@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"gitlab.com/argossecops/argos-go/argos/application/services"
-	"gitlab.com/argossecops/argos-go/argos/domain/configuration"
-	"gitlab.com/argossecops/argos-go/argos/domain/errors"
-	"gitlab.com/argossecops/argos-go/argos/domain/events"
-	"gitlab.com/argossecops/argos-go/argos/domain/models"
-	"gitlab.com/argossecops/argos-go/argos/domain/validation"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/application/services"
+	"github.com/Argos-Security/argus-go/argos/domain/configuration"
+	"github.com/Argos-Security/argus-go/argos/domain/errors"
+	"github.com/Argos-Security/argus-go/argos/domain/events"
+	"github.com/Argos-Security/argus-go/argos/domain/models"
+	"github.com/Argos-Security/argus-go/argos/domain/validation"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 type IngestBatchUseCase struct {
@@ -28,7 +28,13 @@ func (u *IngestBatchUseCase) Execute(
 	payloads []map[string]interface{},
 	metadatas []map[string]string,
 ) ([]models.Event, error) {
+	if u.envID() == "" {
+		return nil, &errors.ArgosValidationError{
+			Message: "env_id is required (set WithEnvironmentID or wait for auto-detection)",
+		}
+	}
 	formatted := make([]map[string]string, len(payloads))
+	wire := make([]map[string]interface{}, len(payloads))
 	for i, p := range payloads {
 		var m map[string]string
 		if metadatas != nil && i < len(metadatas) {
@@ -42,11 +48,13 @@ func (u *IngestBatchUseCase) Execute(
 				Errors:  convertFieldErrors(ve.Errors),
 			})
 		}
-	}
-
-	wire := make([]map[string]interface{}, len(payloads))
-	for i := range payloads {
-		wire[i] = map[string]interface{}{"payload": payloads[i], "metadata": formatted[i]}
+		v2, nerr := events.NormalizeEventPayload(p, formatted[i]["client_ip"])
+		if nerr != nil {
+			return nil, fmt.Errorf("event %d: %w", i, &errors.ArgosValidationError{
+				Message: nerr.Error(),
+			})
+		}
+		wire[i] = map[string]interface{}{"payload": v2, "metadata": formatted[i]}
 	}
 
 	res, err := u.transport.Send(outbound.TransportRequest{

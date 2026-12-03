@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"net/http"
 
-	"gitlab.com/argossecops/argos-go/argos/application/services"
-	"gitlab.com/argossecops/argos-go/argos/domain/caching"
-	"gitlab.com/argossecops/argos-go/argos/domain/configuration"
-	"gitlab.com/argossecops/argos-go/argos/domain/errors"
-	"gitlab.com/argossecops/argos-go/argos/domain/events"
-	"gitlab.com/argossecops/argos-go/argos/domain/models"
-	"gitlab.com/argossecops/argos-go/argos/domain/resilience"
-	"gitlab.com/argossecops/argos-go/argos/domain/validation"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/application/services"
+	"github.com/Argos-Security/argus-go/argos/domain/caching"
+	"github.com/Argos-Security/argus-go/argos/domain/configuration"
+	"github.com/Argos-Security/argus-go/argos/domain/errors"
+	"github.com/Argos-Security/argus-go/argos/domain/events"
+	"github.com/Argos-Security/argus-go/argos/domain/models"
+	"github.com/Argos-Security/argus-go/argos/domain/resilience"
+	"github.com/Argos-Security/argus-go/argos/domain/validation"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // EnvIDProvider lets the use case read the current (auto-detected) env_id.
@@ -68,12 +68,24 @@ func (u *IngestEventUseCase) Execute(
 		}
 	}
 
-	u.attachSpecValidation(payload, meta)
+	// The ingestion parser requires a v2 event and an environment header.
+	// Enforce both client-side so callers get a named error, not a 400.
+	if meta["env_id"] == "" {
+		return nil, &errors.ArgosValidationError{
+			Message: "env_id is required (set WithEnvironmentID or wait for auto-detection)",
+		}
+	}
+	v2Payload, nerr := events.NormalizeEventPayload(payload, meta["client_ip"])
+	if nerr != nil {
+		return nil, &errors.ArgosValidationError{Message: nerr.Error()}
+	}
+
+	u.attachSpecValidation(v2Payload, meta)
 
 	res, err := u.transport.Send(outbound.TransportRequest{
 		Method:   "POST",
 		Endpoint: "/api/v1/ingest",
-		Body:     map[string]interface{}{"payload": payload, "metadata": meta},
+		Body:     map[string]interface{}{"payload": v2Payload, "metadata": meta},
 	})
 	if err != nil {
 		return nil, err
@@ -88,7 +100,7 @@ func (u *IngestEventUseCase) Execute(
 		return nil, fmt.Errorf("failed to unmarshal event: %w", err)
 	}
 
-	event := unmarshalEvent(respMap, payload)
+	event := unmarshalEvent(respMap, v2Payload)
 
 	if u.cfg.AutoBlockOnBlock && event.IsBlocked() {
 		u.queueAutoBlock(meta)
@@ -154,12 +166,12 @@ func (u *IngestEventUseCase) queueAutoBlock(meta map[string]string) {
 	if envID == "" {
 		envID = u.envID()
 	}
-	u.cache.Set("ip:"+ip, true, "Auto-blocked: BLOCK verdict")
+	u.cache.SetWithTTL("ip:"+ip, true, "Auto-blocked: BLOCK verdict", u.cfg.AutoBlockTTL)
 	if envID == "" {
 		return
 	}
 	go func() {
-		if _, err := u.block.BlockIP(ip, envID, "Auto-blocked: BLOCK verdict"); err != nil {
+		if _, err := u.block.blockIPWithTTL(ip, envID, "Auto-blocked: BLOCK verdict", u.cfg.AutoBlockTTL); err != nil {
 			u.diag.Errorf("auto-block failed for IP %s: %v", ip, err)
 		}
 	}()
@@ -192,15 +204,12 @@ func unmarshalEvent(respMap map[string]interface{}, payload map[string]interface
 	if score == 0 {
 		score, _ = respMap["confidence"].(float64)
 	}
-	event := &models.Event{
-		ID:       id,
-		EventID:  id,
-		Signal:   verdict,
-		Payload:  payload,
-		Decision: &models.Decision{Verdict: verdict, Reason: reason},
+	return &models.Event{
+		ID:           id,
+		EventID:      id,
+		Signal:       verdict,
+		AnomalyScore: score,
+		Payload:      payload,
+		Decision:     &models.Decision{Verdict: verdict, Reason: reason},
 	}
-	if score > 0 {
-		event.Decision.Reason = fmt.Sprintf("anomaly_score=%.2f %s", score, reason)
-	}
-	return event
 }
