@@ -2,7 +2,7 @@ module argos-test/nethttp
 
 go 1.25
 
-require gitlab.com/argossecops/argos-go v0.0.0
+require github.com/Argos-Security/argus-go v0.0.0
 
 require (
 	github.com/andybalholm/brotli v1.1.0 // indirect
@@ -57,4 +57,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace gitlab.com/argossecops/argos-go => ../..
+replace github.com/Argos-Security/argus-go => ../..

@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"gitlab.com/argossecops/argos-go/argos/application/services"
-	"gitlab.com/argossecops/argos-go/argos/domain/models"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/application/services"
+	"github.com/Argos-Security/argus-go/argos/domain/models"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 type GetDecisionUseCase struct {

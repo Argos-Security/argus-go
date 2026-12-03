@@ -1,3 +1,6 @@
+//go:build ignore
+// +build ignore
+
 package main
 
 import (
@@ -7,7 +10,7 @@ import (
 	"net/http"
 	"os"
 
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 )
 
 var (

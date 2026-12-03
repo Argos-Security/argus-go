@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // HTTPSpecSource is the default outbound `SpecSource` — fetches OpenAPI

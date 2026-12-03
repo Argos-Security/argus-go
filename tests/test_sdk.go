@@ -6,14 +6,15 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 )
 
 func main() {
 	// Create client
 	client, err := argos.NewClient(
-		"ARGOS_env_d25a92903960894f98cb94a1f535ab372b2ec44371900f73938b740c56ecd55e",
+		os.Getenv("ARGOS_API_KEY"),
 		argos.WithBaseURL("http://localhost:7656"),
 		argos.WithMaxRetries(3),
 	)

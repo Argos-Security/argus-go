@@ -50,7 +50,7 @@ type ArgosTimeoutError struct {
 	Message string
 }
 
-func (e *ArgosTimeoutError) Error() string { return e.Message }
+func (e *ArgosTimeoutError) Error() string          { return e.Message }
 func NewTimeoutError(msg string) *ArgosTimeoutError { return &ArgosTimeoutError{Message: msg} }
 
 // ArgosCircuitOpenError signals that the breaker is open.

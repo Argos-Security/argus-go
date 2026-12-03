@@ -4,7 +4,7 @@ go 1.25
 
 require (
 	github.com/labstack/echo/v4 v4.11.4
-	gitlab.com/argossecops/argos-go v0.0.0
+	github.com/Argos-Security/argus-go v0.0.0
 )
 
 require (
@@ -59,4 +59,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace gitlab.com/argossecops/argos-go => ../..
+replace github.com/Argos-Security/argus-go => ../..

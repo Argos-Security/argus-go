@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"gitlab.com/argossecops/argos-go/argos/domain/errors"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/domain/errors"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // ResponseInterpreter centralises wire-format quirks (verdict-bearing

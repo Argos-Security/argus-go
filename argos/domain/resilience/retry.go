@@ -5,7 +5,7 @@ import (
 	"math/rand"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos/domain/configuration"
+	"github.com/Argos-Security/argus-go/argos/domain/configuration"
 )
 
 // RetryConfig configures retry behaviour. Kept as a separate struct so

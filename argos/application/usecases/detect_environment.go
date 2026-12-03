@@ -3,8 +3,8 @@ package usecases
 import (
 	"encoding/json"
 
-	"gitlab.com/argossecops/argos-go/argos/application/services"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/application/services"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // DetectEnvironmentUseCase fires a best-effort GET /api/v1/me.

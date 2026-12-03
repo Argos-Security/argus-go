@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 
-	"gitlab.com/argossecops/argos-go/argos"
-	"gitlab.com/argossecops/argos-go/middleware"
+	"github.com/Argos-Security/argus-go/argos"
+	"github.com/Argos-Security/argus-go/middleware"
 )
 
 func main() {

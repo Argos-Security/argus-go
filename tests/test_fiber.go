@@ -8,9 +8,9 @@ import (
 	"log"
 	"os"
 
-	"gitlab.com/argossecops/argos-go/argos"
-	"gitlab.com/argossecops/argos-go/argos/models"
-	"gitlab.com/argossecops/argos-go/middleware"
+	"github.com/Argos-Security/argus-go/argos"
+	"github.com/Argos-Security/argus-go/argos/models"
+	"github.com/Argos-Security/argus-go/middleware"
 	"github.com/gofiber/fiber/v2"
 )
 

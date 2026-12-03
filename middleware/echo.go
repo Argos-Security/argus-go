@@ -6,7 +6,7 @@ Provides middleware for Echo web framework.
 package middleware
 
 import (
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 	"github.com/labstack/echo/v4"
 )
 
@@ -62,7 +62,7 @@ func Echo(client *argos.Client, config *EchoMiddlewareConfig) echo.MiddlewareFun
 			if config.Mode == "sync" {
 				event, err := client.Ingest(payload, metadata)
 				if err == nil && event != nil {
-					if event.Signal == "BLOCK" || event.Signal == "block" {
+					if event.IsBlocked() {
 						reason := "Request blocked by security policy"
 						if event.Decision != nil {
 							reason = event.Decision.Reason
