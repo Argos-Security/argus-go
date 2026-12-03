@@ -6,7 +6,7 @@ Provides middleware for Gin web framework.
 package middleware
 
 import (
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 	"github.com/gin-gonic/gin"
 )
 
@@ -58,9 +58,6 @@ func Gin(client *argos.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 
 		// Build payload
 		payload := client.BuildEventPayload(c.Request, userID, clientIP)
-		if config.IncludeHeaders {
-			payload["headers"] = headerToMap(c.Request.Header)
-		}
 
 		// Ingest or Queue
 		metadata := map[string]string{"source": "middleware-gin-" + normalizeMode(config.Mode)}
@@ -71,7 +68,7 @@ func Gin(client *argos.Client, config *GinMiddlewareConfig) gin.HandlerFunc {
 				c.Header("X-Argos-Error", err.Error())
 			} else if event != nil {
 				c.Set("argos_event", event)
-				if event.Signal == "BLOCK" || event.Signal == "block" {
+				if event.IsBlocked() {
 					reason := "Request blocked by security policy"
 					if event.Decision != nil {
 						reason = event.Decision.Reason

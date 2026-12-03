@@ -11,16 +11,28 @@ import (
 	"time"
 )
 
-// ExtractClientIP extracts the real client IP from the request, respecting
-// X-Forwarded-For + X-Real-IP and the configured TrustedProxies list.
+// ExtractClientIP extracts the real client IP from the request. Proxy headers
+// (X-Forwarded-For / X-Real-IP) are only honoured when the direct peer is in
+// TrustedProxies; otherwise a client could spoof its own IP.
 func (c *Client) ExtractClientIP(r *http.Request) string {
 	cfg := c.cc.Config()
+
+	direct := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		direct = host
+	}
+	if len(cfg.TrustedProxies) == 0 || !isTrustedProxy(direct, cfg.TrustedProxies) {
+		return direct
+	}
 
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		ips := strings.Split(xff, ",")
 		// Right-to-left scan for the first non-trusted IP.
 		for i := len(ips) - 1; i >= 0; i-- {
 			ip := strings.TrimSpace(ips[i])
+			if ip == "" {
+				continue
+			}
 			if !isTrustedProxy(ip, cfg.TrustedProxies) {
 				return ip
 			}
@@ -29,16 +41,9 @@ func (c *Client) ExtractClientIP(r *http.Request) string {
 	}
 
 	if xri := r.Header.Get("X-Real-IP"); xri != "" {
-		if !isTrustedProxy(xri, cfg.TrustedProxies) {
-			return xri
-		}
+		return xri
 	}
-
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return ip
+	return direct
 }
 
 func isTrustedProxy(ipStr string, proxies []string) bool {

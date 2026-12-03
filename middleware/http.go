@@ -6,9 +6,10 @@ Provides middleware for standard library net/http.
 package middleware
 
 import (
+	"encoding/json"
 	"net/http"
 
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 )
 
 // HTTPConfig contains configuration for HTTP middleware
@@ -52,7 +53,7 @@ func HTTP(client *argos.Client, config *HTTPConfig) func(http.Handler) http.Hand
 				w.Header().Set("X-Argos-Verdict", "BLOCK")
 				w.Header().Set("X-Argos-Reason", reason)
 				w.WriteHeader(http.StatusForbidden)
-				w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "blocked", "reason": reason})
 				return
 			}
 
@@ -64,7 +65,7 @@ func HTTP(client *argos.Client, config *HTTPConfig) func(http.Handler) http.Hand
 			if config.Mode == "sync" {
 				event, err := client.Ingest(payload, metadata)
 				if err == nil && event != nil {
-					if event.Signal == "BLOCK" || event.Signal == "block" {
+					if event.IsBlocked() {
 						reason := "Request blocked by security policy"
 						if event.Decision != nil {
 							reason = event.Decision.Reason
@@ -73,7 +74,7 @@ func HTTP(client *argos.Client, config *HTTPConfig) func(http.Handler) http.Hand
 						w.Header().Set("X-Argos-Verdict", "BLOCK")
 						w.Header().Set("X-Argos-Reason", reason)
 						w.WriteHeader(http.StatusForbidden)
-						w.Write([]byte(`{"error":"blocked","reason":"` + reason + `"}`))
+						_ = json.NewEncoder(w).Encode(map[string]string{"error": "blocked", "reason": reason})
 						return
 					}
 					w.Header().Set("X-Argos-Verdict", event.Signal)

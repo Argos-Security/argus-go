@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos"
+	"github.com/Argos-Security/argus-go/argos"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -42,7 +42,7 @@ func Fiber(client *argos.Client, config *FiberConfig) fiber.Handler {
 		if forwarded := c.Get("X-Forwarded-For"); forwarded != "" {
 			clientIP = strings.TrimSpace(strings.Split(forwarded, ",")[0])
 		}
-		
+
 		userID := c.Get(config.IdentityHeader)
 		if userID == "" {
 			for _, h := range []string{"X-User-ID", "X-Auth-User-ID", "Remote-User"} {
@@ -79,9 +79,11 @@ func Fiber(client *argos.Client, config *FiberConfig) fiber.Handler {
 		}
 
 		headers := make(map[string]string)
-		c.Request().Header.VisitAll(func(key, value []byte) {
-			headers[string(key)] = string(value)
-		})
+		if config.IncludeHeaders {
+			c.Request().Header.VisitAll(func(key, value []byte) {
+				headers[string(key)] = string(value)
+			})
+		}
 
 		query := make(map[string]string)
 		c.Context().QueryArgs().VisitAll(func(key, value []byte) {
@@ -109,7 +111,7 @@ func Fiber(client *argos.Client, config *FiberConfig) fiber.Handler {
 		if config.Mode == "sync" {
 			event, err := client.Ingest(payload, metadata)
 			if err == nil && event != nil {
-				if event.Signal == "BLOCK" || event.Signal == "block" {
+				if event.IsBlocked() {
 					reason := "Request blocked by security policy"
 					if event.Decision != nil {
 						reason = event.Decision.Reason
