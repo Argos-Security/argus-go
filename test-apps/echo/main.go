@@ -6,9 +6,9 @@ import (
 	"os"
 	"sync"
 
+	"github.com/Argos-Security/argus-go/argos"
+	"github.com/Argos-Security/argus-go/middleware"
 	"github.com/labstack/echo/v4"
-	"gitlab.com/argossecops/argos-go/argos"
-	"gitlab.com/argossecops/argos-go/middleware"
 )
 
 type Todo struct {
@@ -26,12 +26,24 @@ var (
 	mu     sync.Mutex
 )
 
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 func main() {
 	apiKey := os.Getenv("ARGOS_API_KEY")
 	if apiKey == "" {
-		apiKey = "argus_env_f52569707c0778c53a85203022e59a95"
+		apiKey = "test-key"
 	}
-	client, err := argos.NewClient(apiKey)
+	baseURL := envOr("ARGOS_BASE_URL", "http://127.0.0.1:19090")
+	envID := envOr("ARGOS_ENVIRONMENT_ID", "11111111-1111-1111-1111-111111111111")
+	client, err := argos.NewClient(apiKey,
+		argos.WithBaseURL(baseURL),
+		argos.WithEnvironmentID(envID),
+	)
 	if err != nil {
 		log.Fatalf("argos: %v", err)
 	}
@@ -50,7 +62,9 @@ func main() {
 		return c.JSON(http.StatusOK, todos)
 	})
 	e.POST("/api/todos", func(c echo.Context) error {
-		var body struct{ Text string `json:"text"` }
+		var body struct {
+			Text string `json:"text"`
+		}
 		if err := c.Bind(&body); err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]any{"error": "bad_json"})
 		}

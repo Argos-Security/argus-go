@@ -8,11 +8,12 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 	"time"
 
-	"gitlab.com/argossecops/argos-go/argos"
-	"gitlab.com/argossecops/argos-go/argos/models"
-	"gitlab.com/argossecops/argos-go/middleware"
+	"github.com/Argos-Security/argus-go/argos"
+	"github.com/Argos-Security/argus-go/argos/models"
+	"github.com/Argos-Security/argus-go/middleware"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,7 +21,8 @@ import (
 func main() {
 	// Create client
 	client, err := argos.NewClient(
-		"ARGOS_env_abe8c6e7542cf37b156cbca333c1d190f11bedd031e567aa0bbf091718d0526c",
+		os.Getenv("ARGOS_API_KEY"),
+		argos.WithEnvironmentID(os.Getenv("ARGOS_ENVIRONMENT_ID")),
 		argos.WithMaxRetries(3),
 	)
 	if err != nil {

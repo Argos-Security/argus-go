@@ -7,8 +7,8 @@ import (
 	"os"
 	"sync"
 
-	"gitlab.com/argossecops/argos-go/argos"
-	"gitlab.com/argossecops/argos-go/middleware"
+	"github.com/Argos-Security/argus-go/argos"
+	"github.com/Argos-Security/argus-go/middleware"
 )
 
 type Todo struct {
@@ -32,12 +32,24 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
 func main() {
 	apiKey := os.Getenv("ARGOS_API_KEY")
 	if apiKey == "" {
-		apiKey = "argus_env_f52569707c0778c53a85203022e59a95"
+		apiKey = "test-key"
 	}
-	client, err := argos.NewClient(apiKey)
+	baseURL := envOr("ARGOS_BASE_URL", "http://127.0.0.1:19090")
+	envID := envOr("ARGOS_ENVIRONMENT_ID", "11111111-1111-1111-1111-111111111111")
+	client, err := argos.NewClient(apiKey,
+		argos.WithBaseURL(baseURL),
+		argos.WithEnvironmentID(envID),
+	)
 	if err != nil {
 		log.Fatalf("argos: %v", err)
 	}
@@ -58,7 +70,9 @@ func main() {
 			defer mu.Unlock()
 			writeJSON(w, 200, todos)
 		case http.MethodPost:
-			var body struct{ Text string `json:"text"` }
+			var body struct {
+				Text string `json:"text"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSON(w, 400, map[string]any{"error": "bad_json"})
 				return
