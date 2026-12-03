@@ -6,21 +6,21 @@ import (
 	stdHttp "net/http"
 	"sync"
 
-	"gitlab.com/argossecops/argos-go/argos/adapters/http"
-	"gitlab.com/argossecops/argos-go/argos/application/services"
-	"gitlab.com/argossecops/argos-go/argos/application/usecases"
-	"gitlab.com/argossecops/argos-go/argos/domain/caching"
-	"gitlab.com/argossecops/argos-go/argos/domain/configuration"
-	"gitlab.com/argossecops/argos-go/argos/domain/models"
-	"gitlab.com/argossecops/argos-go/argos/domain/resilience"
-	"gitlab.com/argossecops/argos-go/argos/ports/outbound"
+	"github.com/Argos-Security/argus-go/argos/adapters/http"
+	"github.com/Argos-Security/argus-go/argos/application/services"
+	"github.com/Argos-Security/argus-go/argos/application/usecases"
+	"github.com/Argos-Security/argus-go/argos/domain/caching"
+	"github.com/Argos-Security/argus-go/argos/domain/configuration"
+	"github.com/Argos-Security/argus-go/argos/domain/models"
+	"github.com/Argos-Security/argus-go/argos/domain/resilience"
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // Client is the composition root.
 type Client struct {
-	cfg     *configuration.Config
-	mu      sync.RWMutex
-	envID   string
+	cfg   *configuration.Config
+	mu    sync.RWMutex
+	envID string
 
 	transport outbound.Transport
 	spec      *services.SpecValidationService
@@ -48,6 +48,9 @@ type Ports struct {
 func NewClient(cfg *configuration.Config, ports Ports) *Client {
 	c := &Client{cfg: cfg, envID: cfg.EnvironmentID}
 
+	if ports.Diagnostics == nil {
+		ports.Diagnostics = cfg.Diagnostics
+	}
 	if ports.Diagnostics == nil {
 		ports.Diagnostics = outbound.LogDiagnostics{}
 	}
@@ -83,7 +86,7 @@ func NewClient(cfg *configuration.Config, ports Ports) *Client {
 	}
 
 	c.spec = services.NewSpecValidationService(ports.SpecSource, ports.Clock, ports.Diagnostics, cfg.SpecCacheTTL)
-	c.block = usecases.NewBlockEntityUseCase(c.transport)
+	c.block = usecases.NewBlockEntityUseCase(c.transport, cache)
 	c.ingest = usecases.NewIngestEventUseCase(cfg, c.transport, c.spec, cache, breaker, c.block, ports.Diagnostics, envGetter)
 	c.batch = usecases.NewIngestBatchUseCase(cfg, c.transport, envGetter)
 	c.check = usecases.NewCheckAccessUseCase(c.transport, cache, breaker)
@@ -104,10 +107,12 @@ func NewClient(cfg *configuration.Config, ports Ports) *Client {
 
 // ─── Public API ─────────────────────────────────────────────────────────
 
-func (c *Client) Config() *configuration.Config          { return c.cfg }
+func (c *Client) Config() *configuration.Config                  { return c.cfg }
 func (c *Client) SpecValidator() *services.SpecValidationService { return c.spec }
 func (c *Client) EnvironmentID() string {
-	c.mu.RLock(); defer c.mu.RUnlock(); return c.envID
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.envID
 }
 
 func (c *Client) Initialize() error { c.detect.Execute(); return nil }
@@ -118,15 +123,19 @@ func (c *Client) Ingest(payload map[string]interface{}, metadata map[string]stri
 func (c *Client) IngestBatch(p []map[string]interface{}, m []map[string]string) ([]models.Event, error) {
 	return c.batch.Execute(p, m)
 }
-func (c *Client) GetDecision(eventID string) (*models.Decision, error) { return c.decision.Execute(eventID) }
+func (c *Client) GetDecision(eventID string) (*models.Decision, error) {
+	return c.decision.Execute(eventID)
+}
 
 func (c *Client) QueueEvent(payload map[string]interface{}, metadata map[string]string) {
 	c.queue.Enqueue(payload, metadata)
 }
 func (c *Client) FlushQueue() ([]models.Event, error) { return c.queue.Flush() }
 
-func (c *Client) IsBlocked(ip string) (bool, string, error)           { return c.check.IsIPBlocked(ip) }
-func (c *Client) IsUserBlocked(userID string) (bool, string, error)   { return c.check.IsUserBlocked(userID) }
+func (c *Client) IsBlocked(ip string) (bool, string, error) { return c.check.IsIPBlocked(ip) }
+func (c *Client) IsUserBlocked(userID string) (bool, string, error) {
+	return c.check.IsUserBlocked(userID)
+}
 func (c *Client) CheckAccess(ip, userID string) (*models.BlockStatus, error) {
 	return c.check.CheckAccess(ip, userID)
 }
@@ -137,7 +146,7 @@ func (c *Client) BlockIP(ip, envID, reason string) (*models.BlocklistEntry, erro
 func (c *Client) BlockUser(uid, envID, reason string) (*models.BlocklistEntry, error) {
 	return c.block.BlockUser(uid, envID, reason)
 }
-func (c *Client) Unblock(entryID string) error             { return c.block.Unblock(entryID) }
+func (c *Client) Unblock(entryID string) error                   { return c.block.Unblock(entryID) }
 func (c *Client) GetBlocklist() ([]models.BlocklistEntry, error) { return c.block.List() }
 
 func (c *Client) HealthCheck() (map[string]interface{}, error) { return c.health.Execute() }

@@ -4,6 +4,8 @@ package configuration
 import (
 	"net/http"
 	"time"
+
+	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
 // RetryStrategy defines how to calculate retry delays.
@@ -32,9 +34,12 @@ type Config struct {
 	CircuitBreakerTimeout   time.Duration
 
 	QueueSize     int
+	BatchSize     int
 	FlushInterval time.Duration
 
 	HTTPClient       *http.Client
+	UserAgent        string
+	Diagnostics      outbound.Diagnostics
 	AutoBlockOnBlock bool
 	AutoBlockTTL     time.Duration
 	TrustedProxies   []string
@@ -56,6 +61,7 @@ func Defaults() Config {
 		CircuitBreakerThreshold: 5,
 		CircuitBreakerTimeout:   60 * time.Second,
 		QueueSize:               1000,
+		BatchSize:               50,
 		FlushInterval:           5 * time.Second,
 		AutoBlockOnBlock:        false,
 		AutoBlockTTL:            1 * time.Hour,
