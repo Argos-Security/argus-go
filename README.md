@@ -8,8 +8,9 @@ Risk scoring is server-side. The SDK normalises the request into the v2 event
 shape required by the ingestion parser, transports it, and surfaces
 `verdict`, `anomaly_score`, and `reason`.
 
-> Private repository. It is not published to a module proxy. `go get` works
-> only with repository access and `GOPRIVATE` set.
+> Published: tagged releases are served by the Go module proxy —
+> `go get github.com/Argos-Security/argus-go@v1.1.0` resolves without
+> `GOPRIVATE` (see <https://pkg.go.dev/github.com/Argos-Security/argus-go>).
 
 ---
 
@@ -17,7 +18,6 @@ shape required by the ingestion parser, transports it, and surfaces
 
 ```bash
 # Go 1.25 or newer (kin-openapi v0.138 requires it)
-export GOPRIVATE=github.com/Argos-Security/*
 go get github.com/Argos-Security/argus-go@v1.1.0
 ```
 
