@@ -1,5 +1,8 @@
 # Argos Security SDK for Go
 
+[![CI](https://github.com/Argos-Security/argus-go/actions/workflows/ci.yml/badge.svg)](https://github.com/Argos-Security/argus-go/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Argos sends security events to the Argos ingestion service, returns the
 service's verdict (`ALLOW` / `BLOCK`), exposes blocklist lookups, and ships
 middleware for Gin, Echo, Fiber, Chi, and `net/http`.
