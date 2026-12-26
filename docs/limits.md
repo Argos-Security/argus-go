@@ -76,7 +76,7 @@ If a README claim is not true under a condition listed here, this file wins.
 - **No secrets in the working tree.** Test apps and examples read
   `ARGOS_API_KEY`, `ARGOS_BASE_URL`, `ARGOS_ENVIRONMENT_ID` from the
   environment. Earlier revisions contained hard-coded demo keys; they were
-  removed in 1.1.0. This rewrite does not erase Git history — rotate any key
+  removed in 1.1.0. This rewrite does not erase Git history - rotate any key
   that was real.
 - **Private module.** Not on a public proxy. Consumers need repository access,
   `GOPRIVATE`, and possibly a `replace`/mirror.

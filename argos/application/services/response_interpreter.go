@@ -14,7 +14,7 @@ import (
 // 403s, 401 auth, 429 rate-limit, 5xx server errors).
 type ResponseInterpreter struct{}
 
-// InterpretIngest treats a 403 on /ingest as a BLOCK verdict — surfaces
+// InterpretIngest treats a 403 on /ingest as a BLOCK verdict - surfaces
 // the body to the caller so it can be normalised as an Event.
 func (ResponseInterpreter) InterpretIngest(res *outbound.TransportResponse) ([]byte, error) {
 	if res.IsSuccess() || res.Status == 403 {

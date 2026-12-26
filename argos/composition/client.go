@@ -95,7 +95,7 @@ func NewClient(cfg *configuration.Config, ports Ports) *Client {
 	c.health = usecases.NewHealthCheckUseCase(c.transport)
 	c.queue = usecases.NewEventQueueUseCase(cfg, c.ingest, c.batch, ports.Diagnostics)
 
-	// Fire-and-forget bootstrap — parity with Rust/C#/Dart.
+	// Fire-and-forget bootstrap - parity with Rust/C#/Dart.
 	go c.spec.Initialize()
 	go c.detect.Execute()
 

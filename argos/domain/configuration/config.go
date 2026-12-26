@@ -1,4 +1,4 @@
-// Package configuration holds the SDK config struct. Pure data — no I/O.
+// Package configuration holds the SDK config struct. Pure data - no I/O.
 package configuration
 
 import (

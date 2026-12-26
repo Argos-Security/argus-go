@@ -18,7 +18,7 @@ type RetryConfig struct {
 	MaxRetries int
 }
 
-// RetryCalculator computes delays for retry attempts. Pure — no I/O.
+// RetryCalculator computes delays for retry attempts. Pure - no I/O.
 type RetryCalculator struct {
 	cfg RetryConfig
 }

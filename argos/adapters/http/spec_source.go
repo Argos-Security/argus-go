@@ -7,7 +7,7 @@ import (
 	"github.com/Argos-Security/argus-go/argos/ports/outbound"
 )
 
-// HTTPSpecSource is the default outbound `SpecSource` — fetches OpenAPI
+// HTTPSpecSource is the default outbound `SpecSource` - fetches OpenAPI
 // from `GET /api/v1/spec` via the shared transport.
 type HTTPSpecSource struct {
 	transport outbound.Transport
