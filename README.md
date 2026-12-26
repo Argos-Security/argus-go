@@ -11,7 +11,7 @@ Risk scoring is server-side. The SDK normalises the request into the v2 event
 shape required by the ingestion parser, transports it, and surfaces
 `verdict`, `anomaly_score`, and `reason`.
 
-> Published: tagged releases are served by the Go module proxy —
+> Published: tagged releases are served by the Go module proxy.
 > `go get github.com/Argos-Security/argus-go@v1.1.0` resolves without
 > `GOPRIVATE` (see <https://pkg.go.dev/github.com/Argos-Security/argus-go>).
 
