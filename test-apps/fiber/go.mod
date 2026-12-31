@@ -3,12 +3,12 @@ module argos-test/fiber
 go 1.25
 
 require (
-	github.com/gofiber/fiber/v2 v2.52.0
 	github.com/Argos-Security/argus-go v0.0.0
+	github.com/gofiber/fiber/v2 v2.52.0
 )
 
 require (
-	github.com/andybalholm/brotli v1.1.0 // indirect
+	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/bytedance/sonic v1.9.1 // indirect
 	github.com/chenzhuoyu/base64x v0.0.0-20221115062448-fe3a3abad311 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.2 // indirect
