@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Argos-Security/argus-go v0.0.0
-	github.com/go-chi/chi/v5 v5.0.10
+	github.com/go-chi/chi/v5 v5.4.0
 )
 
 require (
