@@ -1,4 +1,4 @@
-// Package usecases is the orchestration layer — composes ports + domain.
+// Package usecases is the orchestration layer - composes ports + domain.
 package usecases
 
 import (

@@ -1,5 +1,8 @@
 # Argos Security SDK for Go
 
+[![CI](https://github.com/Argos-Security/argus-go/actions/workflows/ci.yml/badge.svg)](https://github.com/Argos-Security/argus-go/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Argos sends security events to the Argos ingestion service, returns the
 service's verdict (`ALLOW` / `BLOCK`), exposes blocklist lookups, and ships
 middleware for Gin, Echo, Fiber, Chi, and `net/http`.
@@ -8,8 +11,9 @@ Risk scoring is server-side. The SDK normalises the request into the v2 event
 shape required by the ingestion parser, transports it, and surfaces
 `verdict`, `anomaly_score`, and `reason`.
 
-> Private repository. It is not published to a module proxy. `go get` works
-> only with repository access and `GOPRIVATE` set.
+> Published: tagged releases are served by the Go module proxy.
+> `go get github.com/Argos-Security/argus-go@v1.1.0` resolves without
+> `GOPRIVATE` (see <https://pkg.go.dev/github.com/Argos-Security/argus-go>).
 
 ---
 
@@ -17,7 +21,6 @@ shape required by the ingestion parser, transports it, and surfaces
 
 ```bash
 # Go 1.25 or newer (kin-openapi v0.138 requires it)
-export GOPRIVATE=github.com/Argos-Security/*
 go get github.com/Argos-Security/argus-go@v1.1.0
 ```
 
