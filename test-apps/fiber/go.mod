@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Argos-Security/argus-go v0.0.0
-	github.com/gofiber/fiber/v2 v2.52.0
+	github.com/gofiber/fiber/v2 v2.52.14
 )
 
 require (
